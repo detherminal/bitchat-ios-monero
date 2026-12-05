@@ -1,0 +1,212 @@
+//
+// MoneroMessageCodec.swift
+// bitchat
+//
+// This is free and unencumbered software released into the public domain.
+//
+
+import Foundation
+
+/// Wire bodies for the Android TxID-based flow. The private chat supplies
+/// the authenticated sender independently of these peer-provided fields.
+enum MoneroMessageCodec {
+    struct Announcement: Equatable {
+        let txID: String
+        let amountAtomic: Int64
+        let destinationAddress: String
+        let timestampMillis: Int64
+        let blockHeight: Int64?
+    }
+
+    struct Receipt: Equatable {
+        let txID: String
+        let amountAtomic: Int64
+        let confirmations: Int64
+        let blockHeight: Int64
+        let timestampMillis: Int64
+    }
+
+    enum Message: Equatable {
+        case address(String)
+        case transactionID(Announcement)
+        case transactionFound(Receipt)
+    }
+
+    private enum Prefix {
+        static let address = "[MONERO_ADDRESS]"
+        static let transactionID = "[MONERO_TXID]"
+        static let transactionFound = "[MONERO_TX_FOUND]"
+    }
+
+    private struct AddressBody: Decodable {
+        let address: String
+    }
+
+    private struct AnnouncementBody: Codable {
+        let txID: String
+        let amount: String
+        let destinationAddress: String
+        let timestampMillis: Int64
+        let blockHeight: Int64?
+
+        enum CodingKeys: String, CodingKey {
+            case txID = "tx_id"
+            case amount
+            case destinationAddress = "to_address"
+            case timestampMillis = "timestamp"
+            case blockHeight = "block_height"
+        }
+    }
+
+    private struct ReceiptBody: Codable {
+        let txID: String
+        let amount: String
+        let confirmations: Int64
+        let blockHeight: Int64
+        let timestampMillis: Int64
+
+        enum CodingKeys: String, CodingKey {
+            case txID = "tx_id"
+            case amount, confirmations
+            case blockHeight = "block_height"
+            case timestampMillis = "timestamp"
+        }
+    }
+
+    static func encode(_ message: Message) -> String? {
+        switch message {
+        case .address(let address):
+            guard hasAddressShape(address) else { return nil }
+            return Prefix.address + address
+        case .transactionID(let announcement):
+            guard let txID = canonicalTxID(announcement.txID),
+                  let amount = formatAmount(announcement.amountAtomic),
+                  hasAddressShape(announcement.destinationAddress),
+                  announcement.timestampMillis > 0,
+                  (announcement.blockHeight ?? 0) >= 0 else { return nil }
+            let body = AnnouncementBody(
+                txID: txID,
+                amount: amount,
+                destinationAddress: announcement.destinationAddress,
+                timestampMillis: announcement.timestampMillis,
+                blockHeight: announcement.blockHeight == 0 ? nil : announcement.blockHeight
+            )
+            return encodeBody(body, prefix: Prefix.transactionID)
+        case .transactionFound(let receipt):
+            guard let txID = canonicalTxID(receipt.txID),
+                  let amount = formatAmount(receipt.amountAtomic),
+                  receipt.confirmations >= 0,
+                  receipt.blockHeight >= 0,
+                  receipt.timestampMillis > 0 else { return nil }
+            let body = ReceiptBody(
+                txID: txID,
+                amount: amount,
+                confirmations: receipt.confirmations,
+                blockHeight: receipt.blockHeight,
+                timestampMillis: receipt.timestampMillis
+            )
+            return encodeBody(body, prefix: Prefix.transactionFound)
+        }
+    }
+
+    static func decode(_ content: String) -> Message? {
+        guard PrivateMessagePacket.contentFitsOnWire(content) else { return nil }
+        let decoder = JSONDecoder()
+
+        if content.hasPrefix(Prefix.address) {
+            let suffix = content.dropFirst(Prefix.address.count)
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            // Android's private-chat action sends a bare address. Its message
+            // builder also defines a prefixed JSON form.
+            let body = try? decoder.decode(AddressBody.self, from: Data(suffix.utf8))
+            let address = body?.address ?? suffix
+            return hasAddressShape(address) ? .address(address) : nil
+        }
+        if content.hasPrefix(Prefix.transactionID) {
+            let payload = Data(content.dropFirst(Prefix.transactionID.count).utf8)
+            guard let body = try? decoder.decode(AnnouncementBody.self, from: payload),
+                  let txID = canonicalTxID(body.txID),
+                  let amount = parseAmount(body.amount),
+                  hasAddressShape(body.destinationAddress),
+                  body.timestampMillis > 0,
+                  (body.blockHeight ?? 0) >= 0 else { return nil }
+            return .transactionID(Announcement(
+                txID: txID,
+                amountAtomic: amount,
+                destinationAddress: body.destinationAddress,
+                timestampMillis: body.timestampMillis,
+                blockHeight: body.blockHeight == 0 ? nil : body.blockHeight
+            ))
+        }
+        if content.hasPrefix(Prefix.transactionFound) {
+            let payload = Data(content.dropFirst(Prefix.transactionFound.count).utf8)
+            guard let body = try? decoder.decode(ReceiptBody.self, from: payload),
+                  let txID = canonicalTxID(body.txID),
+                  let amount = parseAmount(body.amount),
+                  body.confirmations >= 0,
+                  body.blockHeight >= 0,
+                  body.timestampMillis > 0 else { return nil }
+            return .transactionFound(Receipt(
+                txID: txID,
+                amountAtomic: amount,
+                confirmations: body.confirmations,
+                blockHeight: body.blockHeight,
+                timestampMillis: body.timestampMillis
+            ))
+        }
+        return nil
+    }
+
+    private static func encodeBody(_ body: some Encodable, prefix: String) -> String? {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys]
+        guard let data = try? encoder.encode(body) else { return nil }
+        let content = prefix + String(decoding: data, as: UTF8.self)
+        return PrivateMessagePacket.contentFitsOnWire(content) ? content : nil
+    }
+
+    private static func canonicalTxID(_ text: String) -> String? {
+        guard text.utf8.count == 64, text.utf8.allSatisfy({
+            (48...57).contains($0) || (65...70).contains($0) || (97...102).contains($0)
+        }) else { return nil }
+        return text.lowercased()
+    }
+
+    /// The wallet will validate the checksum and network before using the address.
+    private static func hasAddressShape(_ text: String) -> Bool {
+        let bytes = text.utf8
+        guard bytes.count == 95 || bytes.count == 106 else { return false }
+        let alphabet = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz".utf8
+        return bytes.allSatisfy { alphabet.contains($0) }
+    }
+
+    private static let atomicDigits = 12
+    private static let atomicUnitsPerXMR: Int64 = 1_000_000_000_000
+
+    /// Wire amounts use a decimal point and Android stores atomic units in a signed Long.
+    private static func parseAmount(_ text: String) -> Int64? {
+        let parts = text.split(separator: ".", omittingEmptySubsequences: false)
+        guard parts.count <= 2, let whole = parts.first, !whole.isEmpty else { return nil }
+        let fraction = parts.count == 2 ? parts[1] : ""
+        guard (parts.count == 1 || !fraction.isEmpty),
+              fraction.utf8.count <= atomicDigits,
+              whole.utf8.allSatisfy({ (48...57).contains($0) }),
+              fraction.utf8.allSatisfy({ (48...57).contains($0) }) else { return nil }
+        let padded = whole + fraction + String(repeating: "0", count: atomicDigits - fraction.utf8.count)
+        guard let amount = Int64(padded), amount > 0 else { return nil }
+        return amount
+    }
+
+    private static func formatAmount(_ amount: Int64) -> String? {
+        guard amount > 0 else { return nil }
+        let whole = amount / atomicUnitsPerXMR
+        let remainder = amount % atomicUnitsPerXMR
+        guard remainder > 0 else { return String(whole) }
+        var fraction = String(remainder)
+        fraction = String(repeating: "0", count: atomicDigits - fraction.count) + fraction
+        while fraction.last == "0" {
+            fraction.removeLast()
+        }
+        return "\(whole).\(fraction)"
+    }
+}
