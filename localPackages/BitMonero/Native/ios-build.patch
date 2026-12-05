@@ -1,0 +1,53 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index 51ff12b..68213e5 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -42 +42 @@ include(FindPythonInterp)
+-if (IOS)
++if (IOS AND NOT CMAKE_SYSTEM_NAME STREQUAL "iOS")
+diff --git a/contrib/depends/packages/boost.mk b/contrib/depends/packages/boost.mk
+index 44f5765..7b5fc98 100644
+--- a/contrib/depends/packages/boost.mk
++++ b/contrib/depends/packages/boost.mk
+@@ -2,4 +2,4 @@ package=boost
+-$(package)_version=1.69.0
+-$(package)_download_path=https://archives.boost.io/release/$($(package)_version)/source/
+-$(package)_file_name=$(package)_$(subst .,_,$($(package)_version)).tar.gz
+-$(package)_sha256_hash=9a2c2819310839ea373f42d69e733c339b4e9a19deab6bfec448281554aa4dbb
++$(package)_version=1.89.0
++$(package)_download_path=https://github.com/boostorg/boost/releases/download/boost-$($(package)_version)/
++$(package)_file_name=$(package)-$($(package)_version)-b2-nodocs.tar.gz
++$(package)_sha256_hash=aa25e7b9c227c21abb8a681efd4fe6e54823815ffc12394c9339de998eb503fb
+@@ -7 +6,0 @@ $(package)_dependencies=libiconv
+-$(package)_patches=fix_aroptions.patch fix_arm_arch.patch
+@@ -32,2 +30,0 @@ define $(package)_preprocess_cmds
+-  patch -p1 < $($(package)_patch_dir)/fix_aroptions.patch &&\
+-  patch -p1 < $($(package)_patch_dir)/fix_arm_arch.patch &&\
+diff --git a/src/checkpoints/CMakeLists.txt b/src/checkpoints/CMakeLists.txt
+index 665441f..275a5d5 100644
+--- a/src/checkpoints/CMakeLists.txt
++++ b/src/checkpoints/CMakeLists.txt
+@@ -29 +29 @@
+-if(APPLE)
++if(APPLE AND NOT IOS)
+diff --git a/src/cryptonote_basic/CMakeLists.txt b/src/cryptonote_basic/CMakeLists.txt
+index 1414be1..396be52 100644
+--- a/src/cryptonote_basic/CMakeLists.txt
++++ b/src/cryptonote_basic/CMakeLists.txt
+@@ -29 +29 @@
+-if(APPLE)
++if(APPLE AND NOT IOS)
+diff --git a/src/cryptonote_basic/miner.cpp b/src/cryptonote_basic/miner.cpp
+index fd13ff7..13e27fa 100644
+--- a/src/cryptonote_basic/miner.cpp
++++ b/src/cryptonote_basic/miner.cpp
+@@ -49,0 +50,2 @@
++  #include <TargetConditionals.h>
++  #if TARGET_OS_OSX
+@@ -52,0 +55 @@
++  #endif
+@@ -55 +57,0 @@
+-  #include <TargetConditionals.h>
+@@ -984 +986 @@ namespace cryptonote
+-      #if TARGET_OS_MAC && (!defined(MAC_OS_X_VERSION_MIN_REQUIRED) || MAC_OS_X_VERSION_MIN_REQUIRED >= MAC_OS_X_VERSION_10_7)
++      #if TARGET_OS_OSX && (!defined(MAC_OS_X_VERSION_MIN_REQUIRED) || MAC_OS_X_VERSION_MIN_REQUIRED >= MAC_OS_X_VERSION_10_7)

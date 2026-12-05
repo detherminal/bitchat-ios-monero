@@ -7,6 +7,7 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		C95A9B66A0DE4CF48CED64F0 /* BitMonero in Frameworks */ = {isa = PBXBuildFile; productRef = C95A9B66A0DE4CF48CED64F1 /* BitMonero */; };
 		17901751FD8010AFC8E750F2 /* bitchatShareExtension.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 61F92EBA29C47C0FCC482F1F /* bitchatShareExtension.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		F1A2B3C40000000000000003 /* bitchatNotificationServiceExtension.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = F1A2B3C40000000000000002 /* bitchatNotificationServiceExtension.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		F1A2B3C4000000000000000D /* BitSecp256k1 in Frameworks */ = {isa = PBXBuildFile; productRef = F1A2B3C4000000000000000C /* BitSecp256k1 */; };
@@ -209,6 +210,7 @@
 				885BBED78092484A5B069461 /* BitSecp256k1 in Frameworks */,
 				A6E3EA7F2E7706720032EA8A /* Tor in Frameworks */,
 				A6BCF9482F80953E001CF9B9 /* BitFoundation in Frameworks */,
+				C95A9B66A0DE4CF48CED64F0 /* BitMonero in Frameworks */,
 			);
 		};
 		F1A2B3C4000000000000000B /* Frameworks */ = {
@@ -385,6 +387,7 @@
 				A6E3E56F2E77036A0032EA8A /* BitLogger */,
 				A6E3EA7E2E7706720032EA8A /* Tor */,
 				A6BCF9472F80953E001CF9B9 /* BitFoundation */,
+				C95A9B66A0DE4CF48CED64F1 /* BitMonero */,
 			);
 			productName = bitchat_iOS;
 			productReference = 96D0D41CA19EE5A772AA8434 /* bitchat.app */;
@@ -473,6 +476,7 @@
 				A6E3E56E2E77036A0032EA8A /* XCLocalSwiftPackageReference "localPackages/BitLogger" */,
 				A6E3EA7D2E7706720032EA8A /* XCLocalSwiftPackageReference "localPackages/Arti" */,
 				A6BCF9462F80953E001CF9B9 /* XCLocalSwiftPackageReference "localPackages/BitFoundation" */,
+				C95A9B66A0DE4CF48CED64F2 /* XCLocalSwiftPackageReference "localPackages/BitMonero" */,
 			);
 			preferredProjectObjectVersion = 90;
 			projectDirPath = "";
@@ -1176,6 +1180,10 @@
 /* End XCConfigurationList section */
 
 /* Begin XCLocalSwiftPackageReference section */
+		C95A9B66A0DE4CF48CED64F2 /* XCLocalSwiftPackageReference "localPackages/BitMonero" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = localPackages/BitMonero;
+		};
 		A6BCF9462F80953E001CF9B9 /* XCLocalSwiftPackageReference "localPackages/BitFoundation" */ = {
 			isa = XCLocalSwiftPackageReference;
 			relativePath = localPackages/BitFoundation;
@@ -1195,6 +1203,11 @@
 /* End XCLocalSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
+		C95A9B66A0DE4CF48CED64F1 /* BitMonero */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = C95A9B66A0DE4CF48CED64F2 /* XCLocalSwiftPackageReference "localPackages/BitMonero" */;
+			productName = BitMonero;
+		};
 		4EB6BA1B8464F1EA38F4E286 /* BitSecp256k1 */ = {
 			isa = XCSwiftPackageProductDependency;
 			package = B8C407587481BBB190741C93 /* XCLocalSwiftPackageReference "localPackages/BitSecp256k1" */;

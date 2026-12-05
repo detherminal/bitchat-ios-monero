@@ -1,0 +1,2 @@
+_bitmonero_address_is_valid
+_bitmonero_version

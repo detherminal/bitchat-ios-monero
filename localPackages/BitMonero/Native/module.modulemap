@@ -1,0 +1,4 @@
+framework module BitMoneroNative {
+    umbrella header "BitMoneroNative.h"
+    export *
+}
