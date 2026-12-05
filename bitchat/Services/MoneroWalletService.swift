@@ -2,6 +2,7 @@
 import BitMonero
 import Foundation
 import Security
+import Tor
 
 enum MoneroWalletService {
     private static let keychain = KeychainManager.makeDefault()
@@ -15,6 +16,39 @@ enum MoneroWalletService {
                 credentials: .init(load: { try loadPassword() }, save: { try savePassword($0) })
             )
         }
+
+    /// Refreshes wallet balance and chain height only while the app's normal
+    /// network gate is open. Tor preference is rechecked after bootstrap so a
+    /// request never falls back to direct networking when Tor is required.
+    @MainActor
+    static func synchronize(daemonAddress: String) async throws -> BitMonero.WalletSnapshot {
+        guard NetworkActivationService.shared.activationAllowed else {
+            throw BitMonero.WalletError.networkUnavailable
+        }
+        guard let wallet = shared else { throw BitMonero.WalletError.nativeLibraryUnavailable }
+
+        let torRequired = NetworkActivationService.shared.userTorEnabled
+        let torReady = torRequired ? await TorManager.shared.awaitReady() : false
+        guard NetworkActivationService.shared.activationAllowed,
+              NetworkActivationService.shared.userTorEnabled == torRequired else {
+            throw BitMonero.WalletError.networkUnavailable
+        }
+        let route = try BitMonero.NetworkRoute.resolve(
+            activationAllowed: NetworkActivationService.shared.activationAllowed,
+            torRequired: torRequired,
+            torReady: torReady,
+            socksProxyAddress: TorManager.socksProxyAddress
+        )
+        let proxyAddress: String?
+        switch route {
+        case .direct: proxyAddress = nil
+        case .torSocks5(let address): proxyAddress = address
+        }
+        return try await wallet.synchronize(
+            daemonAddress: daemonAddress,
+            socksProxyAddress: proxyAddress
+        )
+    }
 
     private static func loadPassword() throws -> Data? {
         switch keychain.loadWithResult(key: account, service: service) {

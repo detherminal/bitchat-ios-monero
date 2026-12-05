@@ -4,6 +4,7 @@
 #include "wallet/api/wallet2_api.h"
 
 #include <cstring>
+#include <algorithm>
 #include <memory>
 
 static_assert(BITMONERO_MAINNET == static_cast<int>(Monero::MAINNET));
@@ -112,5 +113,59 @@ bool bitmonero_wallet_seed(const char *path, const char *password, uint8_t netwo
         const bool copied = copy_string(phrase, seed, capacity);
         memset_s(phrase.data(), phrase.size(), 0, phrase.size());
         return copied;
+    });
+}
+
+bool bitmonero_wallet_sync(const char *path, const char *password, uint8_t network,
+                           const char *daemon_address, const char *proxy_address,
+                           bitmonero_wallet_snapshot *snapshot,
+                           bitmonero_wallet_transaction *transactions,
+                           size_t transaction_capacity, size_t *transaction_count) {
+    if (!valid_wallet_arguments(path, password, network) || daemon_address == nullptr ||
+        *daemon_address == '\0' || proxy_address == nullptr || snapshot == nullptr ||
+        transactions == nullptr || transaction_count == nullptr) {
+        return false;
+    }
+    return read_wallet([&] {
+        return wallet_manager().openWallet(path, password, static_cast<Monero::NetworkType>(network));
+    }, [&](Monero::Wallet &wallet) {
+        const std::string daemon(daemon_address);
+        const bool tls = daemon.rfind("https://", 0) == 0;
+        if (!wallet.init(daemon, 0, "", "", tls, false, proxy_address)) {
+            return false;
+        }
+        if (!wallet.refresh()) {
+            return false;
+        }
+        snapshot->balance = wallet.balance();
+        snapshot->unlocked_balance = wallet.unlockedBalance();
+        snapshot->wallet_height = wallet.blockChainHeight();
+        snapshot->daemon_height = wallet.daemonBlockChainHeight();
+        snapshot->synchronized = wallet.synchronized();
+        auto *history = wallet.history();
+        if (history == nullptr) {
+            return false;
+        }
+        history->refresh();
+        const size_t history_count = static_cast<size_t>(history->count());
+        const size_t copied_count = std::min(history_count, transaction_capacity);
+        snapshot->transactions_truncated = copied_count < history_count;
+        for (size_t index = 0; index < copied_count; ++index) {
+            const auto *transaction = history->transaction(static_cast<int>(index));
+            if (transaction == nullptr || !copy_string(transaction->hash(), transactions[index].transaction_id,
+                                                         sizeof(transactions[index].transaction_id))) {
+                return false;
+            }
+            transactions[index].amount = transaction->amount();
+            transactions[index].fee = transaction->fee();
+            transactions[index].block_height = transaction->blockHeight();
+            transactions[index].confirmations = transaction->confirmations();
+            transactions[index].timestamp = static_cast<int64_t>(transaction->timestamp());
+            transactions[index].direction = static_cast<uint8_t>(transaction->direction());
+            transactions[index].pending = transaction->isPending();
+            transactions[index].failed = transaction->isFailed();
+        }
+        *transaction_count = copied_count;
+        return wallet.store("");
     });
 }

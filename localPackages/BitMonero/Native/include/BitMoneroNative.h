@@ -23,11 +23,37 @@ typedef struct {
     uint64_t restore_height;
 } bitmonero_wallet_info;
 
+typedef struct {
+    uint64_t balance;
+    uint64_t unlocked_balance;
+    uint64_t wallet_height;
+    uint64_t daemon_height;
+    bool synchronized;
+    bool transactions_truncated;
+} bitmonero_wallet_snapshot;
+
+typedef struct {
+    char transaction_id[65];
+    uint64_t amount;
+    uint64_t fee;
+    uint64_t block_height;
+    uint64_t confirmations;
+    int64_t timestamp;
+    uint8_t direction;
+    bool pending;
+    bool failed;
+} bitmonero_wallet_transaction;
+
 bool bitmonero_wallet_create(const char *path, const char *password, uint8_t network, bitmonero_wallet_info *info);
 bool bitmonero_wallet_open(const char *path, const char *password, uint8_t network, bitmonero_wallet_info *info);
 bool bitmonero_wallet_restore(const char *path, const char *password, uint8_t network,
                              const char *seed, uint64_t restore_height, bitmonero_wallet_info *info);
 bool bitmonero_wallet_seed(const char *path, const char *password, uint8_t network, char *seed, size_t capacity);
+bool bitmonero_wallet_sync(const char *path, const char *password, uint8_t network,
+                           const char *daemon_address, const char *proxy_address,
+                           bitmonero_wallet_snapshot *snapshot,
+                           bitmonero_wallet_transaction *transactions,
+                           size_t transaction_capacity, size_t *transaction_count);
 
 #ifdef __cplusplus
 }

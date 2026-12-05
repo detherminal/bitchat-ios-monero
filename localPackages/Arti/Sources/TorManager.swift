@@ -88,6 +88,8 @@ struct ArtiRuntime: Sendable {
 @MainActor
 public final class TorManager: ObservableObject {
     public static let shared = TorManager()
+    /// SOCKS5 endpoint used by native clients that cannot use `URLSession`.
+    public nonisolated static let socksProxyAddress = "socks5://127.0.0.1:39050"
 
     // SOCKS endpoint where Arti listens
     let socksHost: String = TorProxyDefaults.host

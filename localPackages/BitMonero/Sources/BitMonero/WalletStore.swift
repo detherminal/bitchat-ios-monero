@@ -19,8 +19,32 @@ public extension BitMonero {
         case walletNotFound
         case credentialUnavailable
         case invalidRecoveryPhrase
+        case invalidDaemonAddress
+        case networkUnavailable
         case walletOperationFailed
         case panicRecoveryPending
+    }
+
+    struct WalletSnapshot: Equatable, Sendable {
+        public let balance: UInt64
+        public let unlockedBalance: UInt64
+        public let walletHeight: UInt64
+        public let daemonHeight: UInt64
+        public let isSynchronized: Bool
+        public let transactionsTruncated: Bool
+        public let transactions: [TransactionSnapshot]
+    }
+
+    struct TransactionSnapshot: Equatable, Sendable, Identifiable {
+        public let id: String
+        public let amount: UInt64
+        public let fee: UInt64
+        public let blockHeight: UInt64
+        public let confirmations: UInt64
+        public let timestamp: Int64
+        public let isIncoming: Bool
+        public let isPending: Bool
+        public let isFailed: Bool
     }
 
     final class WalletStore: Sendable {
@@ -81,6 +105,63 @@ public extension BitMonero {
             try await perform {
                 try self.readExistingWallet { path, password, network in
                     try Self.walletInfo(.open, path: path, password: password, network: network)
+                }
+            }
+        }
+
+        /// Synchronizes through the explicitly supplied HTTPS daemon. A SOCKS5
+        /// endpoint routes the connection through the app's ready Tor client.
+        public func synchronize(daemonAddress: String, socksProxyAddress: String? = nil) async throws -> WalletSnapshot {
+            guard let normalizedDaemonAddress = Self.normalizedSecureDaemonAddress(daemonAddress) else {
+                throw WalletError.invalidDaemonAddress
+            }
+            if let socksProxyAddress, !Self.isValidSOCKS5Address(socksProxyAddress) {
+                throw WalletError.invalidDaemonAddress
+            }
+            return try await perform {
+                try self.readExistingWallet { path, password, network in
+                    #if canImport(BitMoneroNative)
+                    var snapshot = bitmonero_wallet_snapshot()
+                    var transactions = [bitmonero_wallet_transaction](repeating: bitmonero_wallet_transaction(), count: 100)
+                    var transactionCount = 0
+                    let success = transactions.withUnsafeMutableBufferPointer { buffer in
+                        normalizedDaemonAddress.withCString { daemon in
+                            (socksProxyAddress ?? "").withCString { proxy in
+                                bitmonero_wallet_sync(
+                                    path, password, network.rawValue, daemon, proxy, &snapshot,
+                                    buffer.baseAddress!, buffer.count, &transactionCount
+                                )
+                            }
+                        }
+                    }
+                    guard success else { throw WalletError.walletOperationFailed }
+                    return WalletSnapshot(
+                        balance: snapshot.balance,
+                        unlockedBalance: snapshot.unlocked_balance,
+                        walletHeight: snapshot.wallet_height,
+                        daemonHeight: snapshot.daemon_height,
+                        isSynchronized: snapshot.synchronized,
+                        transactionsTruncated: snapshot.transactions_truncated,
+                        transactions: transactions.prefix(transactionCount).map { transaction in
+                            let id = withUnsafeBytes(of: transaction.transaction_id) {
+                                String(decoding: $0.prefix(while: { $0 != 0 }), as: UTF8.self)
+                            }
+                            return TransactionSnapshot(
+                                id: id,
+                                amount: transaction.amount,
+                                fee: transaction.fee,
+                                blockHeight: transaction.block_height,
+                                confirmations: transaction.confirmations,
+                                timestamp: transaction.timestamp,
+                                isIncoming: transaction.direction == 0,
+                                isPending: transaction.pending,
+                                isFailed: transaction.failed
+                            )
+                        }
+                    )
+                    #else
+                    throw WalletError.nativeLibraryUnavailable
+                    #endif
                 }
             }
         }
@@ -209,6 +290,27 @@ public extension BitMonero {
             } catch let error as CocoaError where error.code == .fileNoSuchFile || error.code == .fileReadNoSuchFile {
                 // No wallet or staging directory remains at this path.
             }
+        }
+
+        private static func normalizedSecureDaemonAddress(_ value: String) -> String? {
+            guard var components = URLComponents(string: value),
+                  components.scheme?.lowercased() == "https",
+                  let host = components.host, !host.isEmpty,
+                  components.user == nil, components.password == nil,
+                  components.query == nil, components.fragment == nil else { return nil }
+            components.scheme = "https"
+            return components.string
+        }
+
+        private static func isValidSOCKS5Address(_ value: String) -> Bool {
+            guard let components = URLComponents(string: value),
+                  components.scheme?.lowercased() == "socks5",
+                  components.host == "127.0.0.1",
+                  components.port == 39050,
+                  components.path.isEmpty,
+                  components.user == nil, components.password == nil,
+                  components.query == nil, components.fragment == nil else { return false }
+            return true
         }
 
         private static func walletInfo(

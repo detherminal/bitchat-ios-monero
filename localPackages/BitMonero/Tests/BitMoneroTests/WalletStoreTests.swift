@@ -6,6 +6,60 @@ import Testing
 struct WalletStoreTests {
     private typealias WalletError = BitMonero.WalletError
 
+    @Test func networkRouteFailsClosedUntilTheConfiguredPathIsAvailable() throws {
+        #expect(throws: WalletError.networkUnavailable) {
+            try BitMonero.NetworkRoute.resolve(
+                activationAllowed: false,
+                torRequired: false,
+                torReady: false,
+                socksProxyAddress: BitMonero.NetworkRoute.torSOCKS5Address
+            )
+        }
+        #expect(throws: WalletError.networkUnavailable) {
+            try BitMonero.NetworkRoute.resolve(
+                activationAllowed: true,
+                torRequired: true,
+                torReady: false,
+                socksProxyAddress: BitMonero.NetworkRoute.torSOCKS5Address
+            )
+        }
+        #expect(try BitMonero.NetworkRoute.resolve(
+            activationAllowed: true,
+            torRequired: false,
+            torReady: false,
+            socksProxyAddress: BitMonero.NetworkRoute.torSOCKS5Address
+        ) == .direct)
+        #expect(try BitMonero.NetworkRoute.resolve(
+            activationAllowed: true,
+            torRequired: true,
+            torReady: true,
+            socksProxyAddress: BitMonero.NetworkRoute.torSOCKS5Address
+        ) == .torSocks5(BitMonero.NetworkRoute.torSOCKS5Address))
+        #expect(throws: WalletError.networkUnavailable) {
+            try BitMonero.NetworkRoute.resolve(
+                activationAllowed: true,
+                torRequired: true,
+                torReady: true,
+                socksProxyAddress: "socks5://proxy.example:9050"
+            )
+        }
+    }
+
+    @Test func rejectsInsecureNodeAndNonlocalProxyBeforeWalletAccess() async throws {
+        let (wallet, directory) = makeStore()
+        defer { try? FileManager.default.removeItem(at: directory) }
+
+        await #expect(throws: WalletError.invalidDaemonAddress) {
+            try await wallet.synchronize(daemonAddress: "http://node.example:18081")
+        }
+        await #expect(throws: WalletError.invalidDaemonAddress) {
+            try await wallet.synchronize(
+                daemonAddress: "https://node.example:18081",
+                socksProxyAddress: "socks5://proxy.example:9050"
+            )
+        }
+    }
+
     @Test func createsReopensAndRestoresAnIsolatedWallet() async throws {
         guard BitMonero.version != nil else { return }
         let (source, sourceDirectory) = makeStore()
@@ -112,4 +166,5 @@ struct WalletStoreTests {
         )
         return (.init(directory: directory, credentials: credentials), directory)
     }
+
 }

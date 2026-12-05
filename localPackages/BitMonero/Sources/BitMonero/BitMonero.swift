@@ -9,6 +9,27 @@ public enum BitMonero {
         case stagenet = 2
     }
 
+    public enum NetworkRoute: Equatable, Sendable {
+        case direct
+        case torSocks5(String)
+
+        public static let torSOCKS5Address = "socks5://127.0.0.1:39050"
+
+        public static func resolve(
+            activationAllowed: Bool,
+            torRequired: Bool,
+            torReady: Bool,
+            socksProxyAddress: String
+        ) throws -> NetworkRoute {
+            guard activationAllowed else { throw WalletError.networkUnavailable }
+            guard torRequired else { return .direct }
+            guard torReady, socksProxyAddress == torSOCKS5Address else {
+                throw WalletError.networkUnavailable
+            }
+            return .torSocks5(socksProxyAddress)
+        }
+    }
+
     public static var version: String? {
         #if canImport(BitMoneroNative)
         return String(cString: bitmonero_version())
