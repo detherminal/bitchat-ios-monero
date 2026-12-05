@@ -8,6 +8,7 @@
 
 /* Begin PBXBuildFile section */
 		C95A9B66A0DE4CF48CED64F0 /* BitMonero in Frameworks */ = {isa = PBXBuildFile; productRef = C95A9B66A0DE4CF48CED64F1 /* BitMonero */; };
+		D7C0B7A14F805A4EE0FE09A1 /* BitMonero in Frameworks */ = {isa = PBXBuildFile; productRef = C95A9B66A0DE4CF48CED64F1 /* BitMonero */; };
 		17901751FD8010AFC8E750F2 /* bitchatShareExtension.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 61F92EBA29C47C0FCC482F1F /* bitchatShareExtension.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		F1A2B3C40000000000000003 /* bitchatNotificationServiceExtension.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = F1A2B3C40000000000000002 /* bitchatNotificationServiceExtension.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		F1A2B3C4000000000000000D /* BitSecp256k1 in Frameworks */ = {isa = PBXBuildFile; productRef = F1A2B3C4000000000000000C /* BitSecp256k1 */; };
@@ -194,6 +195,12 @@
 /* End PBXFileSystemSynchronizedRootGroup section */
 
 /* Begin PBXFrameworksBuildPhase section */
+		D7C0B7A14F805A4EE0FE09A2 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			files = (
+				D7C0B7A14F805A4EE0FE09A1 /* BitMonero in Frameworks */,
+			);
+		};
 		31F6FDADA63050361C14F3A1 /* Frameworks */ = {
 			isa = PBXFrameworksBuildPhase;
 			files = (
@@ -348,6 +355,7 @@
 			buildPhases = (
 				865C8403EF02C089369A9FCB /* Sources */,
 				C5E027A72ECCDFE200BD6012 /* Resources */,
+				D7C0B7A14F805A4EE0FE09A2 /* Frameworks */,
 			);
 			buildRules = (
 			);
@@ -358,6 +366,9 @@
 				A6E32D412E762EAE0032EA8A /* bitchatTests */,
 			);
 			name = bitchatTests_iOS;
+			packageProductDependencies = (
+				C95A9B66A0DE4CF48CED64F1 /* BitMonero */,
+			);
 			productName = bitchatTests_iOS;
 			productReference = C0DB1DE27F0AAB5092663E8E /* bitchatTests_iOS.xctest */;
 			productType = "com.apple.product-type.bundle.unit-test";
