@@ -33,7 +33,7 @@ struct PreviewKeychainManagerTests {
     }
 
     @Test("Accessibility migration covers custom services and retries after any incomplete update")
-    func accessibilityMigrationCoversEveryApplicationOwnedService() {
+    func accessibilityMigrationPreservesWhenUnlockedWalletCredential() {
         let primaryService = "chat.bitchat.test-primary"
         var visitedServices: [String] = []
 
@@ -55,6 +55,7 @@ struct PreviewKeychainManagerTests {
             "chat.bitchat.outbox"
         ]))
         #expect(Set(visitedServices).count == visitedServices.count)
+        #expect(!visitedServices.contains(KeychainManager.moneroWalletService))
 
         let retryCompleted = KeychainManager
             .migrateAccessibilityForApplicationOwnedServices(
@@ -83,7 +84,8 @@ struct PreviewKeychainManagerTests {
         #expect(Set(visitedServices).isSuperset(of: [
             "chat.bitchat.nostr",
             "chat.bitchat.favorites",
-            "chat.bitchat.outbox"
+            "chat.bitchat.outbox",
+            KeychainManager.moneroWalletService
         ]))
         #expect(Set(visitedServices).count == visitedServices.count)
 

@@ -51,3 +51,39 @@ index fd13ff7..13e27fa 100644
 @@ -984 +986 @@ namespace cryptonote
 -      #if TARGET_OS_MAC && (!defined(MAC_OS_X_VERSION_MIN_REQUIRED) || MAC_OS_X_VERSION_MIN_REQUIRED >= MAC_OS_X_VERSION_10_7)
 +      #if TARGET_OS_OSX && (!defined(MAC_OS_X_VERSION_MIN_REQUIRED) || MAC_OS_X_VERSION_MIN_REQUIRED >= MAC_OS_X_VERSION_10_7)
+diff --git a/src/wallet/api/wallet.cpp b/src/wallet/api/wallet.cpp
+index dc45743..969ba4b 100644
+--- a/src/wallet/api/wallet.cpp
++++ b/src/wallet/api/wallet.cpp
+@@ -103,13 +102,0 @@ namespace {
+-    std::string get_default_ringdb_path(cryptonote::network_type nettype)
+-    {
+-      boost::filesystem::path dir = tools::get_default_data_dir();
+-      // remove .bitmonero, replace with .shared-ringdb
+-      dir = dir.remove_filename();
+-      dir /= ".shared-ringdb";
+-      if (nettype == cryptonote::TESTNET)
+-        dir /= "testnet";
+-      else if (nettype == cryptonote::STAGENET)
+-        dir /= "stagenet";
+-      return dir.string();
+-    }
+-
+@@ -755 +742 @@ bool WalletImpl::open(const std::string &path, const std::string &password)
+-        m_wallet->set_ring_database(get_default_ringdb_path(m_wallet->nettype()));
++        m_wallet->set_ring_database(path + ".ringdb");
+diff --git a/src/wallet/api/wallet_manager.cpp b/src/wallet/api/wallet_manager.cpp
+index e81b8f8..b02b805 100644
+--- a/src/wallet/api/wallet_manager.cpp
++++ b/src/wallet/api/wallet_manager.cpp
+@@ -54 +54 @@ WalletManagerImpl::WalletManagerImpl()
+-    tools::set_strict_default_file_permissions(true);
++    // The embedding app protects its wallet directory without changing process-wide permissions.
+diff --git a/src/wallet/wallet2.cpp b/src/wallet/wallet2.cpp
+index 90e0c94..27f8509 100644
+--- a/src/wallet/wallet2.cpp
++++ b/src/wallet/wallet2.cpp
+@@ -5821,0 +5822,3 @@ crypto::secret_key wallet2::generate(const std::string& wallet_, const epee::wip
++   // A wallet provisioned before node configuration must remain offline.
++   if (m_daemon_address.empty())
++     return height > blocks_per_month ? height - blocks_per_month : 0;

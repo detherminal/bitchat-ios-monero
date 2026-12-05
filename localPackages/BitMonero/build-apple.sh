@@ -17,11 +17,12 @@ case "$platform" in
     *) printf 'Usage: %s [ios|macos]\n' "$0" >&2; exit 2 ;;
 esac
 
-build_dir=${BITMONERO_BUILD_DIR:-"$package_dir/build"}
+patch="$package_dir/Native/apple-build.patch"
+patch_hash=$(shasum -a 256 "$patch" | cut -c 1-16)
+build_dir="${BITMONERO_BUILD_DIR:-"$package_dir/build"}/$monero_tag-$patch_hash"
 mkdir -p "$build_dir"
 build_dir=$(cd "$build_dir" && pwd -P)
 source_dir="$build_dir/monero"
-patch="$package_dir/Native/ios-build.patch"
 
 if [[ ! -d "$source_dir/.git" ]]; then
     git clone --depth 1 --branch "$monero_tag" https://github.com/monero-project/monero.git "$source_dir"
@@ -54,7 +55,8 @@ if [[ "$platform" == macos ]]; then
     host_build="$build_dir/macos-build"
     prefixes="$(brew --prefix boost);$(brew --prefix unbound);$(brew --prefix libsodium);$(brew --prefix zeromq)"
     configure "$host_build" -DCMAKE_OSX_DEPLOYMENT_TARGET=14.0 \
-        -DOPENSSL_ROOT_DIR="$(brew --prefix openssl@3)" -DCMAKE_PREFIX_PATH="$prefixes"
+        -DOPENSSL_ROOT_DIR="$(brew --prefix openssl@3)" -DCMAKE_PREFIX_PATH="$prefixes" \
+        -DUNBOUND_LIBRARIES="$(brew --prefix unbound)/lib/libunbound.dylib"
     cmake --build "$host_build" --parallel "$jobs"
     ctest --test-dir "$host_build" --output-on-failure
     exit

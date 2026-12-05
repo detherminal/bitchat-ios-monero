@@ -1,0 +1,255 @@
+import Foundation
+import os
+import Security
+
+#if canImport(BitMoneroNative)
+import BitMoneroNative
+#endif
+
+public extension BitMonero {
+    struct WalletInfo: Equatable, Sendable {
+        public let address: String
+        public let network: Network
+        public let restoreHeight: UInt64
+    }
+
+    enum WalletError: Error, Equatable {
+        case nativeLibraryUnavailable
+        case walletAlreadyExists
+        case walletNotFound
+        case credentialUnavailable
+        case invalidRecoveryPhrase
+        case walletOperationFailed
+        case panicRecoveryPending
+    }
+
+    final class WalletStore: Sendable {
+        public struct Credentials: Sendable {
+            let load: @Sendable () throws -> Data?
+            let save: @Sendable (Data) throws -> Void
+
+            /// The save operation must finish persisting the credential before it returns.
+            public init(
+                load: @escaping @Sendable () throws -> Data?,
+                save: @escaping @Sendable (Data) throws -> Void
+            ) {
+                self.load = load
+                self.save = save
+            }
+        }
+
+        private enum Operation: Sendable {
+            case create
+            case open
+            case restore(seed: String, height: UInt64)
+        }
+
+        private struct Access {
+            var generation: UInt64 = 0
+            var suspended = false
+        }
+
+        private let directory: URL
+        private let credentials: Credentials
+        private static let queue = DispatchQueue(label: "chat.bitchat.monero.wallet", qos: .userInitiated)
+        private let access = OSAllocatedUnfairLock(initialState: Access())
+
+        private var active: URL { directory.appendingPathComponent("active", isDirectory: true) }
+        private var staging: URL { directory.appendingPathComponent("staging", isDirectory: true) }
+
+        public init(directory: URL, credentials: Credentials) {
+            self.directory = directory
+            self.credentials = credentials
+        }
+
+        public func create(network: Network) async throws -> WalletInfo {
+            try await perform { try self.provision(.create, network: network) }
+        }
+
+        public func restore(seed: String, network: Network, restoreHeight: UInt64) async throws -> WalletInfo {
+            guard seed.utf8.count <= 1024, !seed.utf8.contains(0) else {
+                throw WalletError.invalidRecoveryPhrase
+            }
+            let phrase = seed.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+            guard !phrase.isEmpty else { throw WalletError.invalidRecoveryPhrase }
+            return try await perform {
+                try self.provision(.restore(seed: phrase, height: restoreHeight), network: network)
+            }
+        }
+
+        public func open() async throws -> WalletInfo {
+            try await perform {
+                try self.readExistingWallet { path, password, network in
+                    try Self.walletInfo(.open, path: path, password: password, network: network)
+                }
+            }
+        }
+
+        /// Retrieves the recovery phrase for an explicit backup action.
+        public func recoveryPhrase() async throws -> String {
+            try await perform { try self.readExistingWallet(Self.readSeed) }
+        }
+
+        /// Invalidate older operations, drain native work, and erase the wallet
+        /// files before the app sweeps the Keychain and commits its panic marker.
+        public func wipeFilesForPanic() throws {
+            access.withLock {
+                $0.generation &+= 1
+                $0.suspended = true
+            }
+            try Self.queue.sync { try Self.removeIfPresent(directory) }
+        }
+
+        public func resumeAfterPanic() {
+            access.withLock { $0.suspended = false }
+        }
+
+        private func perform<Value: Sendable>(_ operation: @escaping @Sendable () throws -> Value) async throws -> Value {
+            let token = try access.withLock { state in
+                guard !state.suspended else { throw WalletError.panicRecoveryPending }
+                return state.generation
+            }
+            return try await withCheckedThrowingContinuation { continuation in
+                Self.queue.async {
+                    do {
+                        try self.checkAccess(token)
+                        guard BitMonero.version != nil else { throw WalletError.nativeLibraryUnavailable }
+                        let result = try operation()
+                        try self.checkAccess(token)
+                        continuation.resume(returning: result)
+                    } catch {
+                        continuation.resume(throwing: error)
+                    }
+                }
+            }
+        }
+
+        private func checkAccess(_ token: UInt64) throws {
+            try access.withLock { state in
+                guard !state.suspended, state.generation == token else {
+                    throw WalletError.panicRecoveryPending
+                }
+            }
+        }
+
+        private func provision(_ operation: Operation, network: Network) throws -> WalletInfo {
+            guard !FileManager.default.fileExists(atPath: active.path) else { throw WalletError.walletAlreadyExists }
+            let password = try passwordForWallet(createIfMissing: true)
+            try Self.protectDirectory(directory)
+            try Self.removeIfPresent(staging)
+            try Self.protectDirectory(staging)
+            do {
+                let path = staging.appendingPathComponent("wallet").path
+                let info = try Self.walletInfo(operation, path: path, password: password, network: network)
+                var options: Data.WritingOptions = [.atomic]
+                #if os(iOS)
+                options.insert(.completeFileProtection)
+                #endif
+                try Data([network.rawValue]).write(to: staging.appendingPathComponent("network"), options: options)
+                // Publish the wallet and its network together after the credential is durable.
+                try FileManager.default.moveItem(at: staging, to: active)
+                return info
+            } catch {
+                try? Self.removeIfPresent(staging)
+                throw error
+            }
+        }
+
+        private func readExistingWallet<Value>(
+            _ read: (String, String, Network) throws -> Value
+        ) throws -> Value {
+            let data: Data
+            do {
+                data = try Data(contentsOf: active.appendingPathComponent("network"))
+            } catch let error as CocoaError where error.code == .fileReadNoSuchFile {
+                throw WalletError.walletNotFound
+            }
+            guard data.count == 1, let raw = data.first, let network = Network(rawValue: raw) else {
+                throw WalletError.walletOperationFailed
+            }
+            let password = try passwordForWallet(createIfMissing: false)
+            return try read(active.appendingPathComponent("wallet").path, password, network)
+        }
+
+        private func passwordForWallet(createIfMissing: Bool) throws -> String {
+            let bytes: Data
+            if let existing = try credentials.load() {
+                guard existing.count == 32 else { throw WalletError.credentialUnavailable }
+                bytes = existing
+            } else {
+                guard createIfMissing else { throw WalletError.credentialUnavailable }
+                var generated = Data(count: 32)
+                let count = generated.count
+                let status = generated.withUnsafeMutableBytes {
+                    SecRandomCopyBytes(kSecRandomDefault, count, $0.baseAddress!)
+                }
+                guard status == errSecSuccess else { throw WalletError.credentialUnavailable }
+                try credentials.save(generated)
+                bytes = generated
+            }
+            return bytes.map { String(format: "%02x", $0) }.joined()
+        }
+
+        private static func protectDirectory(_ directory: URL) throws {
+            var attributes: [FileAttributeKey: Any] = [.posixPermissions: 0o700]
+            #if os(iOS)
+            attributes[.protectionKey] = FileProtectionType.complete
+            #endif
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true, attributes: attributes)
+            try FileManager.default.setAttributes(attributes, ofItemAtPath: directory.path)
+            var directory = directory
+            var resourceValues = URLResourceValues()
+            resourceValues.isExcludedFromBackup = true
+            try directory.setResourceValues(resourceValues)
+        }
+
+        private static func removeIfPresent(_ url: URL) throws {
+            do {
+                try FileManager.default.removeItem(at: url)
+            } catch let error as CocoaError where error.code == .fileNoSuchFile || error.code == .fileReadNoSuchFile {
+                // No wallet or staging directory remains at this path.
+            }
+        }
+
+        private static func walletInfo(
+            _ operation: Operation,
+            path: String,
+            password: String,
+            network: Network
+        ) throws -> WalletInfo {
+            #if canImport(BitMoneroNative)
+            var info = bitmonero_wallet_info()
+            let success: Bool
+            switch operation {
+            case .create:
+                success = bitmonero_wallet_create(path, password, network.rawValue, &info)
+            case .open:
+                success = bitmonero_wallet_open(path, password, network.rawValue, &info)
+            case .restore(let seed, let height):
+                success = bitmonero_wallet_restore(path, password, network.rawValue, seed, height, &info)
+            }
+            guard success else { throw WalletError.walletOperationFailed }
+            let address = withUnsafeBytes(of: info.address) {
+                String(decoding: $0.prefix(while: { $0 != 0 }), as: UTF8.self)
+            }
+            return WalletInfo(address: address, network: network, restoreHeight: info.restore_height)
+            #else
+            throw WalletError.nativeLibraryUnavailable
+            #endif
+        }
+
+        private static func readSeed(path: String, password: String, network: Network) throws -> String {
+            #if canImport(BitMoneroNative)
+            var buffer = [CChar](repeating: 0, count: 1024)
+            let capacity = buffer.count
+            defer { _ = buffer.withUnsafeMutableBytes { memset_s($0.baseAddress, capacity, 0, capacity) } }
+            guard bitmonero_wallet_seed(path, password, network.rawValue, &buffer, capacity) else {
+                throw WalletError.walletOperationFailed
+            }
+            return buffer.withUnsafeBytes { String(decoding: $0.prefix(while: { $0 != 0 }), as: UTF8.self) }
+            #else
+            throw WalletError.nativeLibraryUnavailable
+            #endif
+        }
+    }
+}

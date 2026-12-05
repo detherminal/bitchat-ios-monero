@@ -1,2 +1,6 @@
 _bitmonero_address_is_valid
 _bitmonero_version
+_bitmonero_wallet_create
+_bitmonero_wallet_open
+_bitmonero_wallet_restore
+_bitmonero_wallet_seed

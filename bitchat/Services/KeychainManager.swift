@@ -144,6 +144,8 @@ final class KeychainManager: KeychainManagerProtocol, @unchecked Sendable {
         return body(false)
         #endif
     }
+    static let moneroWalletService = "chat.bitchat.monero.wallet"
+
     /// Every generic-password service owned by this app, including names used
     /// by older releases. Keep custom services here so one-time security
     /// migrations and panic deletion cannot silently miss them.
@@ -154,6 +156,7 @@ final class KeychainManager: KeychainManagerProtocol, @unchecked Sendable {
         "chat.bitchat.pushExt",
         "chat.bitchat.favorites",
         "chat.bitchat.outbox",
+        moneroWalletService,
         "com.bitchat.passwords",
         "com.bitchat.deviceidentity",
         "com.bitchat.noise.identity",
@@ -224,7 +227,7 @@ final class KeychainManager: KeychainManagerProtocol, @unchecked Sendable {
         return "\(prefix)\(primaryService).push"
     }
 
-    /// Runs every service update even after one failure. Successful updates
+    /// Runs every eligible service update even after one failure. Successful updates
     /// are idempotent, while returning false keeps the one-time flag unset so
     /// a later unlocked launch retries the incomplete migration.
     static func migrateAccessibilityForApplicationOwnedServices(
@@ -234,7 +237,7 @@ final class KeychainManager: KeychainManagerProtocol, @unchecked Sendable {
         var completed = true
         for serviceName in applicationOwnedKeychainServices(
             primaryService: primaryService
-        ) {
+        ) where serviceName != moneroWalletService {
             let status = updateService(serviceName)
             if status != errSecSuccess && status != errSecItemNotFound {
                 completed = false

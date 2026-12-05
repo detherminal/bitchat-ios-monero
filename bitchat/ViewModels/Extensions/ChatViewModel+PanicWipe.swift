@@ -81,6 +81,25 @@ extension ChatViewModel {
         InboxPinnedChats.clear()
         InboxMutedChats.clear()
 
+        // Drain wallet work before deleting the key that protects the wallet files.
+        #if os(iOS) && canImport(BitMonero)
+        var moneroWipeCompleted = true
+        if !TestEnvironment.isRunningTests {
+            do {
+                if let wallet = MoneroWalletService.shared {
+                    try wallet.wipeFilesForPanic()
+                } else {
+                    moneroWipeCompleted = false
+                }
+            } catch {
+                moneroWipeCompleted = false
+                SecureLogger.error("Panic Monero wallet cleanup incomplete", category: .security)
+            }
+        }
+        #else
+        let moneroWipeCompleted = true
+        #endif
+
         // Delete all keychain data (including Noise and Nostr keys)
         let keychainWipeCompleted = keychain.deleteAllKeychainData()
         if !keychainWipeCompleted {
@@ -279,7 +298,7 @@ extension ChatViewModel {
         let panicCompleted: Bool
         do {
             try panicRecoveryOperations.wipeMedia(recoveryIntent)
-            if keychainWipeCompleted && torStateWipeCompleted {
+            if keychainWipeCompleted && torStateWipeCompleted && moneroWipeCompleted {
                 try panicRecoveryOperations.complete()
                 panicCompleted = true
                 SecureLogger.info(
@@ -299,6 +318,11 @@ extension ChatViewModel {
             )
         }
         setPanicRecoveryBlocked(!panicCompleted)
+        #if os(iOS) && canImport(BitMonero)
+        if panicCompleted && !TestEnvironment.isRunningTests {
+            MoneroWalletService.shared?.resumeAfterPanic()
+        }
+        #endif
 
         // BCH-01-013: Clear iOS app switcher snapshots. Keep tests away from
         // the host user's real cache tree just as the default media wipe does.

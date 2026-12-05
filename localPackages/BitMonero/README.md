@@ -1,8 +1,14 @@
 # BitMonero
 
-BitMonero exposes the Monero release version and offline address validation to
-Swift. The iOS app links the local package. Before the native artifact is built,
-the package reports an unavailable version and rejects address checks.
+BitMonero exposes offline wallet creation, opening, recovery, and address
+validation to Swift. The iOS app links the local package. Wallet access
+requires the generated native framework.
+
+The app stores the wallet's random file password in a device-only,
+when-unlocked Keychain item. Wallet files are stored in a protected Application
+Support directory excluded from backups. The recovery phrase is read from
+the wallet when requested for backup. Recovery requires an empty wallet store
+and takes the restore height supplied by the caller.
 
 ## iOS build
 
@@ -22,8 +28,9 @@ arm64 device and simulator slices. It includes an x86_64 simulator slice when
 the selected SDK can link that architecture. The script reports each framework
 binary's SHA-256. Use the same Xcode and build-tool versions when comparing hashes.
 
-Reopen the Xcode project or resolve its packages after generating the
-framework. To run the package's linked smoke test, replace the simulator name
+Rebuild the framework after changes to the native bridge. Reopen the Xcode
+project or resolve its packages after generating the framework.
+To run the package's linked smoke test, replace the simulator name
 with an installed device and use:
 
 ```sh
@@ -32,8 +39,8 @@ xcodebuild -scheme BitMonero -destination 'platform=iOS Simulator,name=iPhone 17
     TEST_RUNNER_BITMONERO_REQUIRE_NATIVE=1 test
 ```
 
-The test checks the linked version, a valid testnet fixture, and rejection of
-the same address on mainnet. The application scheme is `bitchat (iOS)`.
+The tests check the linked version, testnet address validation, wallet
+creation and recovery, and local file cleanup. The application scheme is `bitchat (iOS)`.
 
 ## macOS smoke build
 
