@@ -23,6 +23,13 @@ index 44f5765..7b5fc98 100644
 @@ -32,2 +30,0 @@ define $(package)_preprocess_cmds
 -  patch -p1 < $($(package)_patch_dir)/fix_aroptions.patch &&\
 -  patch -p1 < $($(package)_patch_dir)/fix_arm_arch.patch &&\
+diff --git a/contrib/depends/packages/zeromq.mk b/contrib/depends/packages/zeromq.mk
+index 20f2d4b..e53980f 100644
+--- a/contrib/depends/packages/zeromq.mk
++++ b/contrib/depends/packages/zeromq.mk
+@@ -9 +9 @@ define $(package)_set_vars
+-  $(package)_config_opts=--without-documentation --disable-shared --without-libsodium --disable-curve
++  $(package)_config_opts=--without-documentation --disable-shared --without-libsodium --disable-curve --disable-Werror
 diff --git a/src/checkpoints/CMakeLists.txt b/src/checkpoints/CMakeLists.txt
 index 665441f..275a5d5 100644
 --- a/src/checkpoints/CMakeLists.txt
