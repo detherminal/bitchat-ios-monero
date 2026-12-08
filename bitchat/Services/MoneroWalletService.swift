@@ -17,6 +17,26 @@ enum MoneroWalletService {
             )
         }
 
+    static func create(network: BitMonero.Network) async throws -> BitMonero.WalletInfo {
+        guard let wallet = shared else { throw BitMonero.WalletError.nativeLibraryUnavailable }
+        return try await wallet.create(network: network)
+    }
+
+    static func open() async throws -> BitMonero.WalletInfo {
+        guard let wallet = shared else { throw BitMonero.WalletError.nativeLibraryUnavailable }
+        return try await wallet.open()
+    }
+
+    static func restore(seed: String, network: BitMonero.Network, restoreHeight: UInt64) async throws -> BitMonero.WalletInfo {
+        guard let wallet = shared else { throw BitMonero.WalletError.nativeLibraryUnavailable }
+        return try await wallet.restore(seed: seed, network: network, restoreHeight: restoreHeight)
+    }
+
+    static func recoveryPhrase() async throws -> String {
+        guard let wallet = shared else { throw BitMonero.WalletError.nativeLibraryUnavailable }
+        return try await wallet.recoveryPhrase()
+    }
+
     /// Refreshes wallet balance and chain height only while the app's normal
     /// network gate is open. Tor preference is rechecked after bootstrap so a
     /// request never falls back to direct networking when Tor is required.

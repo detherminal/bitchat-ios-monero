@@ -23,6 +23,9 @@ struct AppInfoView: View {
     @ObservedObject private var pushWakeupService = PushWakeupService.shared
     #endif
     @ObservedObject private var cashuWallet = CashuWalletStore.shared
+    #if os(iOS)
+    @State private var showMoneroWalletSheet = false
+    #endif
 
     /// Supplies the mesh topology map data. Nil (previews, missing wiring)
     /// hides the topology row entirely.
@@ -723,6 +726,36 @@ struct AppInfoView: View {
                     }
                     .buttonStyle(.plain)
 
+                    #if os(iOS)
+                    Divider().opacity(0.35)
+
+                    Button {
+                        showMoneroWalletSheet = true
+                    } label: {
+                        HStack(spacing: 12) {
+                            Image(systemName: "circle.hexagongrid.fill")
+                                .font(.system(size: 17, weight: .semibold))
+                                .foregroundColor(.orange)
+                                .frame(width: 24)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(String(localized: "monero.wallet.title", defaultValue: "Monero Wallet"))
+                                    .bitchatFont(size: 13, weight: .semibold)
+                                    .foregroundColor(textColor)
+                                Text(String(localized: "monero.wallet.settings.subtitle", defaultValue: "Create, restore, and manage a wallet."))
+                                    .bitchatFont(size: 11)
+                                    .foregroundColor(secondaryTextColor)
+                            }
+                            Spacer()
+                            Image(systemName: "chevron.right")
+                                .font(.system(size: 11, weight: .semibold))
+                                .flipsForRightToLeftLayoutDirection(true)
+                                .foregroundColor(secondaryTextColor)
+                        }
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    #endif
+
                     Divider().opacity(0.35)
 
                     HStack(spacing: 10) {
@@ -807,6 +840,11 @@ struct AppInfoView: View {
             .sheet(isPresented: $showCashuWalletSheet) {
                 CashuWalletSheetView()
             }
+            #if os(iOS)
+            .sheet(isPresented: $showMoneroWalletSheet) {
+                MoneroWalletSheetView()
+            }
+            #endif
             .sheet(isPresented: $showIdentitySyncSheet) {
                 IdentitySyncSheetView(
                     currentNickname: nicknameBinding?.wrappedValue ?? "",
