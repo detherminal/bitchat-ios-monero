@@ -7,3 +7,4 @@ _bitmonero_wallet_restore
 _bitmonero_wallet_seed
 _bitmonero_wallet_send
 _bitmonero_wallet_sync
+_bitmonero_wallet_rescan

@@ -13,6 +13,7 @@ struct MoneroWalletSheetView: View {
     @State private var showingRestore = false
     @State private var showReplaceConfirmation = false
     @State private var showDeleteConfirmation = false
+    @State private var showRescanConfirmation = false
     @State private var recoveryPhrase: String?
     @State private var walletSnapshot: BitMonero.WalletSnapshot?
     @State private var transferQuote: BitMonero.TransferQuote?
@@ -131,6 +132,18 @@ struct MoneroWalletSheetView: View {
             Button(String(localized: "common.cancel", defaultValue: "Cancel"), role: .cancel) {}
         } message: {
             Text(String(localized: "monero.wallet.delete.confirm.message", defaultValue: "This removes the wallet and its local password from this device. You will need the recovery phrase to restore it later."))
+        }
+        .confirmationDialog(
+            String(localized: "monero.rescan.confirm.title", defaultValue: "Rescan wallet?"),
+            isPresented: $showRescanConfirmation,
+            titleVisibility: .visible
+        ) {
+            Button(String(localized: "monero.rescan.confirm.action", defaultValue: "Rescan wallet"), role: .destructive) {
+                Task { await rescanWallet() }
+            }
+            Button(String(localized: "common.cancel", defaultValue: "Cancel"), role: .cancel) {}
+        } message: {
+            Text(String(localized: "monero.rescan.confirm.message", defaultValue: "This scans the configured HTTPS daemon again from the wallet’s restore height. It can take a long time; existing history will be rebuilt during the scan."))
         }
     }
 
@@ -294,6 +307,15 @@ struct MoneroWalletSheetView: View {
                 }
             }
             .buttonStyle(.borderedProminent)
+            .disabled(isBusy || daemonAddress.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+
+            Button {
+                showRescanConfirmation = true
+            } label: {
+                Label(String(localized: "monero.rescan.action", defaultValue: "Rescan from restore height"), systemImage: "arrow.counterclockwise")
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.bordered)
             .disabled(isBusy || daemonAddress.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
 
             if let walletSnapshot {
@@ -524,6 +546,16 @@ struct MoneroWalletSheetView: View {
             walletSnapshot = try await MoneroWalletService.synchronize(
                 daemonAddress: daemonAddress.trimmingCharacters(in: .whitespacesAndNewlines)
             )
+        }
+    }
+
+    private func rescanWallet() async {
+        guard let walletInfo else { return }
+        await performWalletOperation {
+            walletSnapshot = nil
+            let daemon = daemonAddress.trimmingCharacters(in: .whitespacesAndNewlines)
+            try await MoneroWalletService.rescan(restoreHeight: walletInfo.restoreHeight, daemonAddress: daemon)
+            walletSnapshot = try await MoneroWalletService.synchronize(daemonAddress: daemon)
         }
     }
 

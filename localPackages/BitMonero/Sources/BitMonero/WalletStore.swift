@@ -245,6 +245,35 @@ public extension BitMonero {
             }
         }
 
+        /// Rebuilds wallet history from its stored restore height. The scan can
+        /// take a long time because it must examine blocks again.
+        public func rescan(
+            restoreHeight: UInt64,
+            daemonAddress: String,
+            socksProxyAddress: String? = nil
+        ) async throws {
+            guard let normalizedDaemonAddress = Self.normalizedSecureDaemonAddress(daemonAddress) else {
+                throw WalletError.invalidDaemonAddress
+            }
+            if let socksProxyAddress, !Self.isValidSOCKS5Address(socksProxyAddress) {
+                throw WalletError.invalidDaemonAddress
+            }
+            try await perform {
+                try self.readExistingWallet { path, password, network in
+                    #if canImport(BitMoneroNative)
+                    let success = normalizedDaemonAddress.withCString { daemon in
+                        (socksProxyAddress ?? "").withCString { proxy in
+                            bitmonero_wallet_rescan(path, password, network.rawValue, daemon, proxy, restoreHeight)
+                        }
+                    }
+                    guard success else { throw WalletError.walletOperationFailed }
+                    #else
+                    throw WalletError.nativeLibraryUnavailable
+                    #endif
+                }
+            }
+        }
+
         /// Builds a transfer without broadcasting it. The returned fee is the
         /// maximum the caller must approve before calling `send`.
         public func estimateTransfer(

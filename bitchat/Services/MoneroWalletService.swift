@@ -118,6 +118,18 @@ enum MoneroWalletService {
     }
 
     @MainActor
+    static func rescan(restoreHeight: UInt64, daemonAddress: String) async throws {
+        guard let wallet = shared else { throw BitMonero.WalletError.nativeLibraryUnavailable }
+        try await withAuthorizedSOCKSProxyAddress { proxyAddress in
+            try await wallet.rescan(
+                restoreHeight: restoreHeight,
+                daemonAddress: daemonAddress,
+                socksProxyAddress: proxyAddress
+            )
+        }
+    }
+
+    @MainActor
     private static func withAuthorizedSOCKSProxyAddress<Value>(
         _ operation: @MainActor (String?) async throws -> Value
     ) async throws -> Value {

@@ -170,6 +170,29 @@ bool bitmonero_wallet_sync(const char *path, const char *password, uint8_t netwo
     });
 }
 
+bool bitmonero_wallet_rescan(const char *path, const char *password, uint8_t network,
+                            const char *daemon_address, const char *proxy_address,
+                            uint64_t restore_height) {
+    if (!valid_wallet_arguments(path, password, network) || daemon_address == nullptr ||
+        *daemon_address == '\0' || proxy_address == nullptr ||
+        std::strncmp(daemon_address, "https://", 8) != 0) {
+        return false;
+    }
+    return read_wallet([&] {
+        return wallet_manager().openWallet(path, password, static_cast<Monero::NetworkType>(network));
+    }, [&](Monero::Wallet &wallet) {
+        const std::string daemon(daemon_address);
+        if (!wallet.init(daemon, 0, "", "", true, false, proxy_address)) {
+            return false;
+        }
+        wallet.setRefreshFromBlockHeight(restore_height);
+        if (!wallet.rescanBlockchain()) {
+            return false;
+        }
+        return wallet.store("");
+    });
+}
+
 namespace {
 
 bool prepare_transfer(Monero::Wallet &wallet, const char *daemon_address, const char *proxy_address,

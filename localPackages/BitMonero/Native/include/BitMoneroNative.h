@@ -59,6 +59,9 @@ bool bitmonero_wallet_sync(const char *path, const char *password, uint8_t netwo
                            bitmonero_wallet_snapshot *snapshot,
                            bitmonero_wallet_transaction *transactions,
                            size_t transaction_capacity, size_t *transaction_count);
+bool bitmonero_wallet_rescan(const char *path, const char *password, uint8_t network,
+                             const char *daemon_address, const char *proxy_address,
+                             uint64_t restore_height);
 bool bitmonero_wallet_estimate_transfer(const char *path, const char *password, uint8_t network,
                                         const char *daemon_address, const char *proxy_address,
                                         const char *destination, uint64_t amount,

@@ -60,6 +60,22 @@ struct WalletStoreTests {
         }
     }
 
+    @Test func rescanRejectsInsecureNodeAndNonlocalProxyBeforeWalletAccess() async throws {
+        let (wallet, directory) = makeStore()
+        defer { try? FileManager.default.removeItem(at: directory) }
+
+        await #expect(throws: WalletError.invalidDaemonAddress) {
+            try await wallet.rescan(restoreHeight: 0, daemonAddress: "http://node.example:18081")
+        }
+        await #expect(throws: WalletError.invalidDaemonAddress) {
+            try await wallet.rescan(
+                restoreHeight: 0,
+                daemonAddress: "https://node.example:18081",
+                socksProxyAddress: "socks5://proxy.example:9050"
+            )
+        }
+    }
+
     @Test func transferQuoteAndSendRejectInvalidAmountAddressAndDaemonBeforeBroadcast() async throws {
         guard BitMonero.version != nil else { return }
         let (wallet, directory) = makeStore()
