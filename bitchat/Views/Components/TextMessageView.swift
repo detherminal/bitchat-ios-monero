@@ -202,7 +202,7 @@ struct TextMessageView: View, Equatable {
                             PaymentChipView(paymentType: .lightning(link))
                         }
                         ForEach(scan.cashuLinks, id: \.self) { link in
-                            PaymentChipView(paymentType: .cashu(link))
+                            PaymentChipView(paymentType: .cashu(link), isOwnMessage: isSelf)
                         }
                     }
                     .padding(.top, 2)
@@ -316,7 +316,10 @@ struct TextMessageView: View, Equatable {
                         PaymentChipView(paymentType: .lightning(link))
                     }
                     ForEach(scan.cashuLinks, id: \.self) { link in
-                        PaymentChipView(paymentType: .cashu(link))
+                        PaymentChipView(
+                            paymentType: .cashu(link),
+                            isOwnMessage: conversationUIModel.isSentByCurrentUser(message)
+                        )
                     }
                 }
                 .padding(.top, 6)

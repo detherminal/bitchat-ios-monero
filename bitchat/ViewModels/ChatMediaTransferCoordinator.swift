@@ -528,7 +528,8 @@ final class ChatMediaTransferCoordinator {
                 // canceled uploads or `/clear` never leave orphaned files.
                 _ = blossomMediaService.precacheDecryptedFile(
                     plaintext: plaintext,
-                    descriptor: descriptor
+                    descriptor: descriptor,
+                    allowDiskCache: context.allowsEncryptedMediaDiskCache(for: peerID)
                 )
                 // Swap out the temporary local placeholder with the real
                 // encrypted marker message so it travels through NIP-17 /
@@ -588,6 +589,31 @@ final class ChatMediaTransferCoordinator {
                 messageID: messageID,
                 activeTransferID: transferId
             )
+            // Band 2: opportunistically upgrade private media >= 16 KiB to
+            // authenticated P2P Wi-Fi (`WiFiAware` / AWDL) when the peer
+            // advertises `.wifiBulk`, transparently falling back to BLE on
+            // decline, timeout, or link error.
+            let wifiBulk = WiFiBulkTransferService.shared
+            if wifiBulk.shouldAttemptBulkUpgrade(for: packet, to: peerID),
+               wifiBulk.startBulkSend(
+                   packet,
+                   to: peerID,
+                   transferID: transferId,
+                   onFallbackToBLE: { [weak self] in
+                       guard let self,
+                             self.isRegisteredTransfer(transferId, messageID: messageID) else {
+                           return
+                       }
+                       self.context.sendFilePrivate(
+                           packet,
+                           to: peerID,
+                           transferId: transferId,
+                           allowLegacyFallback: false
+                       )
+                   }
+               ) {
+                return
+            }
             context.sendFilePrivate(
                 packet,
                 to: peerID,
