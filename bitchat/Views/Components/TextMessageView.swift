@@ -65,7 +65,9 @@ struct TextMessageView: View, Equatable {
 
     var body: some View {
         Group {
-            if theme.usesGlassChrome {
+            if message.isPrivate, let moneroMessage = MoneroMessageCodec.decode(message.content) {
+                MoneroMessageCardView(message: moneroMessage)
+            } else if theme.usesGlassChrome {
                 modernGlassBody
             } else {
                 matrixBody
