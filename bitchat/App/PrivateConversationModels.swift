@@ -254,6 +254,11 @@ final class PrivateConversationModel {
         chatViewModel.markPrivateMessagesAsRead(from: peerID)
     }
 
+    @MainActor
+    func sendMessage(_ content: String, to peerID: PeerID) {
+        chatViewModel.sendPrivateMessage(content, to: peerID)
+    }
+
     func disappearingTimer(for peerID: PeerID) -> DisappearingTimer {
         _ = settingsRevision
         return chatViewModel.disappearingTimer(for: peerID)

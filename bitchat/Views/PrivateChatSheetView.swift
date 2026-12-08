@@ -30,6 +30,9 @@ struct ContentPrivateChatSheetView: View {
     @State private var searchMatchIndex: Int? = nil
     @State private var searchJumpNonce = 0
     @State private var searchTask: Task<Void, Never>?
+    #if os(iOS)
+    @State private var moneroAddressShareError: String?
+    #endif
 
     let headerHeight: CGFloat
     let onSendMessage: () -> Void
@@ -124,6 +127,19 @@ struct ContentPrivateChatSheetView: View {
             }
         }
         .foregroundColor(palette.primary)
+        #if os(iOS)
+        .alert(
+            String(localized: "monero.share.error.title", defaultValue: "Could not share Monero address"),
+            isPresented: Binding(
+                get: { moneroAddressShareError != nil },
+                set: { if !$0 { moneroAddressShareError = nil } }
+            )
+        ) {
+            Button(String(localized: "common.ok", defaultValue: "OK")) { moneroAddressShareError = nil }
+        } message: {
+            Text(moneroAddressShareError ?? "")
+        }
+        #endif
         .sheet(isPresented: $showGroupInfoSheet) {
             if let peerID = privateConversationModel.selectedPeerID, peerID.isGroup {
                 GroupInfoSheet(groupPeerID: peerID)
@@ -301,6 +317,19 @@ struct ContentPrivateChatSheetView: View {
                     String(localized: "chat.timer.label", defaultValue: "Disappearing messages", comment: "Accessibility label for disappearing messages menu")
                 )
                 .accessibilityValue(activeTimer.displayName)
+
+                #if os(iOS)
+                if !headerState.isGroupConversation && !headerState.conversationPeerID.isGeoDM {
+                    TopBarIconButton(
+                        systemImage: "circle.hexagongrid.fill",
+                        accessibilityLabel: String(localized: "monero.share.address", defaultValue: "Share Monero address"),
+                        color: palette.secondary,
+                        action: {
+                            Task { await shareMoneroAddress(with: headerState.conversationPeerID) }
+                        }
+                    )
+                }
+                #endif
             }
         }
     }
@@ -405,6 +434,18 @@ struct ContentPrivateChatSheetView: View {
             mediaPickerMode: $mediaPickerMode
         )
     }
+
+    #if os(iOS)
+    @MainActor
+    private func shareMoneroAddress(with peerID: PeerID) async {
+        do {
+            let message = try await MoneroWalletService.addressMessage()
+            privateConversationModel.sendMessage(message, to: peerID)
+        } catch {
+            moneroAddressShareError = String(describing: error)
+        }
+    }
+    #endif
 
     /// Persistent one-line indicator above the private composer showing both
     /// encryption posture and how the next message will move (Bluetooth mesh,

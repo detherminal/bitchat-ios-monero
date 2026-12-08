@@ -37,6 +37,14 @@ enum MoneroWalletService {
         return try await wallet.recoveryPhrase()
     }
 
+    static func addressMessage() async throws -> String {
+        let info = try await open()
+        guard let message = MoneroMessageCodec.encode(.address(info.address)) else {
+            throw BitMonero.WalletError.walletOperationFailed
+        }
+        return message
+    }
+
     /// Refreshes wallet balance and chain height only while the app's normal
     /// network gate is open. Tor preference is rechecked after bootstrap so a
     /// request never falls back to direct networking when Tor is required.
