@@ -35,6 +35,33 @@ public extension BitMonero {
         public let isSynchronized: Bool
         public let transactionsTruncated: Bool
         public let transactions: [TransactionSnapshot]
+
+        public init(
+            balance: UInt64,
+            unlockedBalance: UInt64,
+            walletHeight: UInt64,
+            daemonHeight: UInt64,
+            isSynchronized: Bool,
+            transactionsTruncated: Bool,
+            transactions: [TransactionSnapshot]
+        ) {
+            self.balance = balance
+            self.unlockedBalance = unlockedBalance
+            self.walletHeight = walletHeight
+            self.daemonHeight = daemonHeight
+            self.isSynchronized = isSynchronized
+            self.transactionsTruncated = transactionsTruncated
+            self.transactions = transactions
+        }
+
+        /// Finds a successful incoming wallet record by the transaction hash
+        /// announced by the peer. Pending and failed sends are never receipts.
+        public func incomingTransaction(matching transactionID: String) -> TransactionSnapshot? {
+            let canonicalID = transactionID.lowercased()
+            return transactions.first {
+                $0.isIncoming && !$0.isFailed && $0.id.lowercased() == canonicalID
+            }
+        }
     }
 
     struct TransactionSnapshot: Equatable, Sendable, Identifiable {
@@ -47,6 +74,28 @@ public extension BitMonero {
         public let isIncoming: Bool
         public let isPending: Bool
         public let isFailed: Bool
+
+        public init(
+            id: String,
+            amount: UInt64,
+            fee: UInt64,
+            blockHeight: UInt64,
+            confirmations: UInt64,
+            timestamp: Int64,
+            isIncoming: Bool,
+            isPending: Bool,
+            isFailed: Bool
+        ) {
+            self.id = id
+            self.amount = amount
+            self.fee = fee
+            self.blockHeight = blockHeight
+            self.confirmations = confirmations
+            self.timestamp = timestamp
+            self.isIncoming = isIncoming
+            self.isPending = isPending
+            self.isFailed = isFailed
+        }
     }
 
     final class WalletStore: Sendable {
