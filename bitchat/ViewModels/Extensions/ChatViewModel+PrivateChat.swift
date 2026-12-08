@@ -284,6 +284,15 @@ extension ChatViewModel {
         // into the existing bubble instead of appearing (and notifying) twice.
         if liveVoiceCoordinator.absorbFinalizedVoiceNote(message) { return }
         privateConversationCoordinator.handlePrivateMessage(message)
+#if os(iOS) && canImport(BitMonero)
+        guard message.isPrivate,
+              let peerID = message.senderPeerID,
+              !peerID.isGroup,
+              !peerID.isGeoDM,
+              !peerID.isGeoChat,
+              case .transactionID(let announcement) = MoneroMessageCodec.decode(message.content) else { return }
+        moneroIncomingPaymentCoordinator.received(announcement, from: peerID)
+#endif
     }
 
     @MainActor

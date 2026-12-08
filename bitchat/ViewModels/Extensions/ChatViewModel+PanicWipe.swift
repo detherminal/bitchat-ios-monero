@@ -53,6 +53,9 @@ extension ChatViewModel {
         // uncommitted public timeline batches, and close live capture file
         // handles before clearing state or removing the media directory.
         outgoingCoordinator.resetForPanic()
+#if os(iOS) && canImport(BitMonero)
+        moneroIncomingPaymentCoordinator.cancelAll()
+#endif
         publicMessagePipeline.reset()
         mediaTransferCoordinator.resetForPanic()
         liveVoiceCoordinator.resetForPanic()

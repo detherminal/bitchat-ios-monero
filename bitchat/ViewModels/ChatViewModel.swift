@@ -216,6 +216,11 @@ final class ChatViewModel: ObservableObject, SynchronousMessageTransportEventDel
     lazy var verificationCoordinator = ChatVerificationCoordinator(context: self)
     lazy var groupCoordinator = ChatGroupCoordinator(context: self)
     lazy var vouchCoordinator = ChatVouchCoordinator(context: self)
+#if os(iOS) && canImport(BitMonero)
+    lazy var moneroIncomingPaymentCoordinator = MoneroIncomingPaymentCoordinator { [weak self] content, peerID in
+        self?.sendPrivateMessage(content, to: peerID)
+    }
+#endif
 
     // Computed properties for compatibility
     @MainActor

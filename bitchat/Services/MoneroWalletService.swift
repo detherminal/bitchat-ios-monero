@@ -45,6 +45,14 @@ enum MoneroWalletService {
         return message
     }
 
+    static func incomingTransactionReceipt(
+        transactionID: String,
+        daemonAddress: String
+    ) async throws -> MoneroMessageCodec.Receipt? {
+        let snapshot = try await synchronize(daemonAddress: daemonAddress)
+        return MoneroIncomingReceiptFactory.make(transactionID: transactionID, from: snapshot)
+    }
+
     @MainActor
     static func estimateTransfer(
         destinationAddress: String,
