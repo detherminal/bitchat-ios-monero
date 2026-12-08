@@ -60,6 +60,43 @@ struct WalletStoreTests {
         }
     }
 
+    @Test func transferQuoteAndSendRejectInvalidAmountAddressAndDaemonBeforeBroadcast() async throws {
+        guard BitMonero.version != nil else { return }
+        let (wallet, directory) = makeStore()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let created = try await wallet.create(network: .testnet)
+
+        await #expect(throws: WalletError.invalidTransferAmount) {
+            try await wallet.estimateTransfer(
+                destinationAddress: created.address,
+                amount: 0,
+                daemonAddress: "https://daemon.example"
+            )
+        }
+        await #expect(throws: WalletError.invalidDestinationAddress) {
+            try await wallet.estimateTransfer(
+                destinationAddress: "not-a-monero-address",
+                amount: 1,
+                daemonAddress: "https://daemon.example"
+            )
+        }
+        await #expect(throws: WalletError.invalidDestinationAddress) {
+            try await wallet.send(
+                destinationAddress: "not-a-monero-address",
+                amount: 1,
+                maximumFee: 0,
+                daemonAddress: "https://daemon.example"
+            )
+        }
+        await #expect(throws: WalletError.invalidDaemonAddress) {
+            try await wallet.estimateTransfer(
+                destinationAddress: created.address,
+                amount: 1,
+                daemonAddress: "http://daemon.example"
+            )
+        }
+    }
+
     @Test func createsReopensAndRestoresAnIsolatedWallet() async throws {
         guard BitMonero.version != nil else { return }
         let (source, sourceDirectory) = makeStore()

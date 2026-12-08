@@ -38,6 +38,58 @@ final class MoneroNativeWalletTests: XCTestCase {
         XCTAssertEqual(reopenedRestored, restored)
     }
 
+    func testTransfersRejectInvalidAmountAddressAndInsecureDaemon() async throws {
+        XCTAssertEqual(BitMonero.version, "0.18.5.4")
+        let (wallet, directory) = makeStore()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let created = try await wallet.create(network: .testnet)
+
+        do {
+            _ = try await wallet.estimateTransfer(
+                destinationAddress: created.address,
+                amount: 0,
+                daemonAddress: "https://daemon.example"
+            )
+            XCTFail("A zero amount must not produce a transfer quote")
+        } catch let error as BitMonero.WalletError {
+            XCTAssertEqual(error, .invalidTransferAmount)
+        }
+
+        do {
+            _ = try await wallet.estimateTransfer(
+                destinationAddress: "not-a-monero-address",
+                amount: 1,
+                daemonAddress: "https://daemon.example"
+            )
+            XCTFail("An invalid address must not produce a transfer quote")
+        } catch let error as BitMonero.WalletError {
+            XCTAssertEqual(error, .invalidDestinationAddress)
+        }
+
+        do {
+            _ = try await wallet.send(
+                destinationAddress: "not-a-monero-address",
+                amount: 1,
+                maximumFee: 0,
+                daemonAddress: "https://daemon.example"
+            )
+            XCTFail("An invalid address must not broadcast")
+        } catch let error as BitMonero.WalletError {
+            XCTAssertEqual(error, .invalidDestinationAddress)
+        }
+
+        do {
+            _ = try await wallet.estimateTransfer(
+                destinationAddress: created.address,
+                amount: 1,
+                daemonAddress: "http://daemon.example"
+            )
+            XCTFail("A non-HTTPS daemon must not be used for transfers")
+        } catch let error as BitMonero.WalletError {
+            XCTAssertEqual(error, .invalidDaemonAddress)
+        }
+    }
+
     private func makeStore() -> (BitMonero.WalletStore, URL) {
         let directory = FileManager.default.temporaryDirectory
             .appendingPathComponent(UUID().uuidString, isDirectory: true)

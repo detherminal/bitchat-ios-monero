@@ -20,6 +20,8 @@ public extension BitMonero {
         case credentialUnavailable
         case invalidRecoveryPhrase
         case invalidDaemonAddress
+        case invalidDestinationAddress
+        case invalidTransferAmount
         case networkUnavailable
         case walletOperationFailed
         case panicRecoveryPending
@@ -158,6 +160,109 @@ public extension BitMonero {
                                 isFailed: transaction.failed
                             )
                         }
+                    )
+                    #else
+                    throw WalletError.nativeLibraryUnavailable
+                    #endif
+                }
+            }
+        }
+
+        /// Builds a transfer without broadcasting it. The returned fee is the
+        /// maximum the caller must approve before calling `send`.
+        public func estimateTransfer(
+            destinationAddress: String,
+            amount: UInt64,
+            daemonAddress: String,
+            socksProxyAddress: String? = nil
+        ) async throws -> BitMonero.TransferQuote {
+            guard amount > 0 else { throw WalletError.invalidTransferAmount }
+            guard let normalizedDaemonAddress = Self.normalizedSecureDaemonAddress(daemonAddress) else {
+                throw WalletError.invalidDaemonAddress
+            }
+            if let socksProxyAddress, !Self.isValidSOCKS5Address(socksProxyAddress) {
+                throw WalletError.invalidDaemonAddress
+            }
+            return try await perform {
+                try self.readExistingWallet { path, password, network in
+                    guard BitMonero.isValidAddress(destinationAddress, network: network) else {
+                        throw WalletError.invalidDestinationAddress
+                    }
+                    #if canImport(BitMoneroNative)
+                    var quote = bitmonero_transfer_quote()
+                    let success = normalizedDaemonAddress.withCString { daemon in
+                        (socksProxyAddress ?? "").withCString { proxy in
+                            destinationAddress.withCString { destination in
+                                bitmonero_wallet_estimate_transfer(
+                                    path, password, network.rawValue, daemon, proxy,
+                                    destination, amount, &quote
+                                )
+                            }
+                        }
+                    }
+                    guard success else { throw WalletError.walletOperationFailed }
+                    return BitMonero.TransferQuote(amount: quote.amount, fee: quote.fee)
+                    #else
+                    throw WalletError.nativeLibraryUnavailable
+                    #endif
+                }
+            }
+        }
+
+        /// Broadcasts only when the freshly constructed fee is at or below
+        /// the fee ceiling the user approved from `estimateTransfer`.
+        public func send(
+            destinationAddress: String,
+            amount: UInt64,
+            maximumFee: UInt64,
+            daemonAddress: String,
+            socksProxyAddress: String? = nil
+        ) async throws -> BitMonero.TransferReceipt {
+            guard amount > 0 else { throw WalletError.invalidTransferAmount }
+            guard let normalizedDaemonAddress = Self.normalizedSecureDaemonAddress(daemonAddress) else {
+                throw WalletError.invalidDaemonAddress
+            }
+            if let socksProxyAddress, !Self.isValidSOCKS5Address(socksProxyAddress) {
+                throw WalletError.invalidDaemonAddress
+            }
+            return try await perform {
+                try self.readExistingWallet { path, password, network in
+                    guard BitMonero.isValidAddress(destinationAddress, network: network) else {
+                        throw WalletError.invalidDestinationAddress
+                    }
+                    #if canImport(BitMoneroNative)
+                    var actualFee: UInt64 = 0
+                    var ids = [CChar](repeating: 0, count: 65 * 10)
+                    var transactionCount = 0
+                    var walletStored = false
+                    let capacity = ids.count
+                    let success = ids.withUnsafeMutableBufferPointer { buffer in
+                        normalizedDaemonAddress.withCString { daemon in
+                            (socksProxyAddress ?? "").withCString { proxy in
+                                destinationAddress.withCString { destination in
+                                    bitmonero_wallet_send(
+                                        path, password, network.rawValue, daemon, proxy, destination,
+                                        amount, maximumFee, &actualFee, buffer.baseAddress!, capacity,
+                                        &transactionCount, &walletStored
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    guard success, transactionCount > 0, transactionCount <= 10 else {
+                        throw WalletError.walletOperationFailed
+                    }
+                    let transactionIDs = (0..<transactionCount).map { index in
+                        ids.withUnsafeBufferPointer { buffer in
+                            let start = buffer.baseAddress!.advanced(by: index * 65)
+                            return String(cString: start)
+                        }
+                    }
+                    return BitMonero.TransferReceipt(
+                        amount: amount,
+                        fee: actualFee,
+                        transactionIDs: transactionIDs,
+                        walletStored: walletStored
                     )
                     #else
                     throw WalletError.nativeLibraryUnavailable

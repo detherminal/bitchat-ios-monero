@@ -32,6 +32,7 @@ struct ContentPrivateChatSheetView: View {
     @State private var searchTask: Task<Void, Never>?
     #if os(iOS)
     @State private var moneroAddressShareError: String?
+    @State private var showMoneroWalletSheet = false
     #endif
 
     let headerHeight: CGFloat
@@ -147,6 +148,27 @@ struct ContentPrivateChatSheetView: View {
                     .environment(peerListModel)
             }
         }
+        #if os(iOS)
+        .sheet(isPresented: $showMoneroWalletSheet) {
+            MoneroWalletSheetView(onTransferSent: { receipt, destination, amount in
+                guard receipt.transactionIDs.count == 1,
+                      let transactionID = receipt.transactionIDs.first,
+                      let amountAtomic = Int64(exactly: amount) else { return }
+                let timestamp = Int64(Date().timeIntervalSince1970 * 1_000)
+                let announcement = MoneroMessageCodec.Announcement(
+                    txID: transactionID,
+                    amountAtomic: amountAtomic,
+                    destinationAddress: destination,
+                    timestampMillis: timestamp,
+                    blockHeight: nil
+                )
+                if let message = MoneroMessageCodec.encode(.transactionID(announcement)),
+                   let peerID = privateConversationModel.selectedPeerID {
+                    privateConversationModel.sendMessage(message, to: peerID)
+                }
+            })
+        }
+        #endif
         .sheet(
             isPresented: $showCrewRadarSheet,
             onDismiss: {
@@ -326,6 +348,16 @@ struct ContentPrivateChatSheetView: View {
                         color: palette.secondary,
                         action: {
                             Task { await shareMoneroAddress(with: headerState.conversationPeerID) }
+                        }
+                    )
+
+                    TopBarIconButton(
+                        systemImage: "creditcard",
+                        accessibilityLabel: String(localized: "monero.wallet.open", defaultValue: "Open Monero wallet"),
+                        color: palette.secondary,
+                        action: {
+                            isTextFieldFocused.wrappedValue = false
+                            showMoneroWalletSheet = true
                         }
                     )
                 }

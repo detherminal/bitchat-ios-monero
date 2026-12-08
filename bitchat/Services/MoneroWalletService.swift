@@ -45,16 +45,58 @@ enum MoneroWalletService {
         return message
     }
 
+    @MainActor
+    static func estimateTransfer(
+        destinationAddress: String,
+        amount: UInt64,
+        daemonAddress: String
+    ) async throws -> BitMonero.TransferQuote {
+        guard let wallet = shared else { throw BitMonero.WalletError.nativeLibraryUnavailable }
+        let proxy = try await authorizedSOCKSProxyAddress()
+        return try await wallet.estimateTransfer(
+            destinationAddress: destinationAddress,
+            amount: amount,
+            daemonAddress: daemonAddress,
+            socksProxyAddress: proxy
+        )
+    }
+
+    @MainActor
+    static func sendTransfer(
+        destinationAddress: String,
+        amount: UInt64,
+        maximumFee: UInt64,
+        daemonAddress: String
+    ) async throws -> BitMonero.TransferReceipt {
+        guard let wallet = shared else { throw BitMonero.WalletError.nativeLibraryUnavailable }
+        let proxy = try await authorizedSOCKSProxyAddress()
+        return try await wallet.send(
+            destinationAddress: destinationAddress,
+            amount: amount,
+            maximumFee: maximumFee,
+            daemonAddress: daemonAddress,
+            socksProxyAddress: proxy
+        )
+    }
+
     /// Refreshes wallet balance and chain height only while the app's normal
     /// network gate is open. Tor preference is rechecked after bootstrap so a
     /// request never falls back to direct networking when Tor is required.
     @MainActor
     static func synchronize(daemonAddress: String) async throws -> BitMonero.WalletSnapshot {
+        guard let wallet = shared else { throw BitMonero.WalletError.nativeLibraryUnavailable }
+        let proxyAddress = try await authorizedSOCKSProxyAddress()
+        return try await wallet.synchronize(
+            daemonAddress: daemonAddress,
+            socksProxyAddress: proxyAddress
+        )
+    }
+
+    @MainActor
+    private static func authorizedSOCKSProxyAddress() async throws -> String? {
         guard NetworkActivationService.shared.activationAllowed else {
             throw BitMonero.WalletError.networkUnavailable
         }
-        guard let wallet = shared else { throw BitMonero.WalletError.nativeLibraryUnavailable }
-
         let torRequired = NetworkActivationService.shared.userTorEnabled
         let torReady = torRequired ? await TorManager.shared.awaitReady() : false
         guard NetworkActivationService.shared.activationAllowed,
@@ -67,15 +109,10 @@ enum MoneroWalletService {
             torReady: torReady,
             socksProxyAddress: TorManager.socksProxyAddress
         )
-        let proxyAddress: String?
         switch route {
-        case .direct: proxyAddress = nil
-        case .torSocks5(let address): proxyAddress = address
+        case .direct: return nil
+        case .torSocks5(let address): return address
         }
-        return try await wallet.synchronize(
-            daemonAddress: daemonAddress,
-            socksProxyAddress: proxyAddress
-        )
     }
 
     private static func loadPassword() throws -> Data? {

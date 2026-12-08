@@ -30,6 +30,30 @@ public enum BitMonero {
         }
     }
 
+    public struct TransferQuote: Equatable, Sendable {
+        public let amount: UInt64
+        public let fee: UInt64
+
+        public init(amount: UInt64, fee: UInt64) {
+            self.amount = amount
+            self.fee = fee
+        }
+    }
+
+    public struct TransferReceipt: Equatable, Sendable {
+        public let amount: UInt64
+        public let fee: UInt64
+        public let transactionIDs: [String]
+        public let walletStored: Bool
+
+        public init(amount: UInt64, fee: UInt64, transactionIDs: [String], walletStored: Bool) {
+            self.amount = amount
+            self.fee = fee
+            self.transactionIDs = transactionIDs
+            self.walletStored = walletStored
+        }
+    }
+
     public static var version: String? {
         #if canImport(BitMoneroNative)
         return String(cString: bitmonero_version())

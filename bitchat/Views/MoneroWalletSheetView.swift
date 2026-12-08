@@ -13,10 +13,19 @@ struct MoneroWalletSheetView: View {
     @State private var showingRestore = false
     @State private var recoveryPhrase: String?
     @State private var walletSnapshot: BitMonero.WalletSnapshot?
+    @State private var transferQuote: BitMonero.TransferQuote?
+    @State private var reviewedDestination: String?
+    @State private var reviewedAmount: UInt64?
+    @State private var showTransferConfirmation = false
+    @State private var transferStatus: String?
     @State private var restoreSeed = ""
     @State private var restoreHeight = "0"
+    @State private var destinationInput = ""
+    @State private var amountInput = ""
     @State private var errorMessage: String?
     @State private var isBusy = false
+
+    var onTransferSent: ((BitMonero.TransferReceipt, String, UInt64) -> Void)?
 
     private enum WalletNetwork: String, CaseIterable, Identifiable {
         case mainnet
@@ -47,6 +56,7 @@ struct MoneroWalletSheetView: View {
                     if let walletInfo {
                         walletCard(walletInfo)
                         syncCard
+                        sendCard
                         if let walletSnapshot {
                             transactionHistoryCard(walletSnapshot)
                         }
@@ -73,6 +83,29 @@ struct MoneroWalletSheetView: View {
         .themedSheetBackground()
         .foregroundColor(palette.primary)
         .task { await loadExistingWallet() }
+        .confirmationDialog(
+            String(localized: "monero.send.confirm.title", defaultValue: "Review Monero transfer"),
+            isPresented: $showTransferConfirmation,
+            titleVisibility: .visible
+        ) {
+            Button(String(localized: "monero.send.confirm.action", defaultValue: "Send XMR"), role: .destructive) {
+                Task { await sendTransfer() }
+            }
+            Button(String(localized: "common.cancel", defaultValue: "Cancel"), role: .cancel) {
+                transferQuote = nil
+                reviewedDestination = nil
+                reviewedAmount = nil
+            }
+        } message: {
+            if let transferQuote, let reviewedDestination {
+                Text(String(
+                    format: String(localized: "monero.send.confirm.message", defaultValue: "Send %@ XMR to %@? Maximum network fee: %@ XMR."),
+                    formattedXMR(transferQuote.amount),
+                    reviewedDestination,
+                    formattedXMR(transferQuote.fee)
+                ))
+            }
+        }
     }
 
     private var setupCard: some View {
@@ -229,6 +262,41 @@ struct MoneroWalletSheetView: View {
         .background(palette.secondary.opacity(0.12), in: RoundedRectangle(cornerRadius: 16))
     }
 
+    private var sendCard: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Label(String(localized: "monero.send.title", defaultValue: "Send XMR"), systemImage: "arrow.up.right.circle")
+                .font(.headline)
+            TextField(String(localized: "monero.send.destination", defaultValue: "Recipient Monero address"), text: $destinationInput)
+                .font(.system(.footnote, design: .monospaced))
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+                .textFieldStyle(.roundedBorder)
+            TextField(String(localized: "monero.send.amount", defaultValue: "Amount in XMR"), text: $amountInput)
+                .keyboardType(.decimalPad)
+                .textFieldStyle(.roundedBorder)
+            Text(String(localized: "monero.send.warning", defaultValue: "Check the recipient address carefully. Monero transfers cannot be reversed."))
+                .font(.footnote)
+                .foregroundStyle(palette.secondary)
+            Button {
+                Task { await requestTransferQuote() }
+            } label: {
+                Label(String(localized: "monero.send.review", defaultValue: "Review transfer"), systemImage: "checkmark.shield")
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.borderedProminent)
+            .disabled(isBusy || daemonAddress.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+
+            if let transferStatus {
+                Text(transferStatus)
+                    .font(.footnote)
+                    .textSelection(.enabled)
+                    .accessibilityIdentifier("monero.send.status")
+            }
+        }
+        .padding(16)
+        .background(palette.secondary.opacity(0.12), in: RoundedRectangle(cornerRadius: 16))
+    }
+
     private func balanceRow(_ title: String, amount: UInt64) -> some View {
         HStack {
             Text(title)
@@ -374,6 +442,61 @@ struct MoneroWalletSheetView: View {
             walletSnapshot = try await MoneroWalletService.synchronize(
                 daemonAddress: daemonAddress.trimmingCharacters(in: .whitespacesAndNewlines)
             )
+        }
+    }
+
+    private func requestTransferQuote() async {
+        guard let amount = MoneroAmountCodec.parse(amountInput), amount > 0 else {
+            errorMessage = String(localized: "monero.send.invalidAmount", defaultValue: "Enter an amount greater than zero with up to 12 decimal places.")
+            return
+        }
+        let destination = destinationInput.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let walletInfo, BitMonero.isValidAddress(destination, network: walletInfo.network) else {
+            errorMessage = String(localized: "monero.send.invalidAddress", defaultValue: "Enter a valid address for this wallet’s network.")
+            return
+        }
+        await performWalletOperation {
+            let quote = try await MoneroWalletService.estimateTransfer(
+                destinationAddress: destination,
+                amount: amount,
+                daemonAddress: daemonAddress.trimmingCharacters(in: .whitespacesAndNewlines)
+            )
+            transferQuote = quote
+            reviewedDestination = destination
+            reviewedAmount = amount
+            showTransferConfirmation = true
+        }
+    }
+
+    private func sendTransfer() async {
+        guard let transferQuote, let destination = reviewedDestination, let amount = reviewedAmount else { return }
+        await performWalletOperation {
+            let receipt = try await MoneroWalletService.sendTransfer(
+                destinationAddress: destination,
+                amount: amount,
+                maximumFee: transferQuote.fee,
+                daemonAddress: daemonAddress.trimmingCharacters(in: .whitespacesAndNewlines)
+            )
+            self.transferQuote = nil
+            self.reviewedDestination = nil
+            self.reviewedAmount = nil
+            amountInput = ""
+            destinationInput = ""
+            transferStatus = String(
+                format: String(localized: "monero.send.sent", defaultValue: "Transfer broadcast. TxID: %@"),
+                receipt.transactionIDs.joined(separator: ", ")
+            )
+            onTransferSent?(receipt, destination, amount)
+            if !receipt.walletStored {
+                transferStatus = String(localized: "monero.send.storageWarning", defaultValue: "Transfer was broadcast, but wallet state could not be saved. Sync before sending again.")
+            }
+            do {
+                walletSnapshot = try await MoneroWalletService.synchronize(
+                    daemonAddress: daemonAddress.trimmingCharacters(in: .whitespacesAndNewlines)
+                )
+            } catch {
+                // The broadcast already succeeded; keep its TxID visible if refresh fails.
+            }
         }
     }
 

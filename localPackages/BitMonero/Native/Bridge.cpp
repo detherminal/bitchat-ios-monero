@@ -169,3 +169,106 @@ bool bitmonero_wallet_sync(const char *path, const char *password, uint8_t netwo
         return wallet.store("");
     });
 }
+
+namespace {
+
+bool prepare_transfer(Monero::Wallet &wallet, const char *daemon_address, const char *proxy_address,
+                     const char *destination, uint64_t amount,
+                     Monero::PendingTransaction *&pending) {
+    if (daemon_address == nullptr || std::strncmp(daemon_address, "https://", 8) != 0 ||
+        proxy_address == nullptr || destination == nullptr || *destination == '\0' || amount == 0) {
+        return false;
+    }
+    if (!Monero::Wallet::addressValid(destination, wallet.nettype())) {
+        return false;
+    }
+    const std::string daemon(daemon_address);
+    const bool tls = daemon.rfind("https://", 0) == 0;
+    if (!wallet.init(daemon, 0, "", "", tls, false, proxy_address) || !wallet.refresh()) {
+        return false;
+    }
+    pending = wallet.createTransaction(
+        destination, "", Monero::optional<uint64_t>(amount), 0,
+        Monero::PendingTransaction::Priority_Medium
+    );
+    return pending != nullptr && pending->status() == Monero::PendingTransaction::Status_Ok;
+}
+
+Monero::Wallet *open_wallet(const char *path, const char *password, uint8_t network) {
+    return wallet_manager().openWallet(path, password, static_cast<Monero::NetworkType>(network));
+}
+
+}
+
+bool bitmonero_wallet_estimate_transfer(const char *path, const char *password, uint8_t network,
+                                        const char *daemon_address, const char *proxy_address,
+                                        const char *destination, uint64_t amount,
+                                        bitmonero_transfer_quote *quote) {
+    if (!valid_wallet_arguments(path, password, network) || quote == nullptr || amount == 0 ||
+        daemon_address == nullptr || proxy_address == nullptr || destination == nullptr ||
+        !Monero::Wallet::addressValid(destination, static_cast<Monero::NetworkType>(network))) {
+        return false;
+    }
+    return read_wallet([&] { return open_wallet(path, password, network); }, [&](Monero::Wallet &wallet) {
+        Monero::PendingTransaction *pending = nullptr;
+        const bool prepared = prepare_transfer(wallet, daemon_address, proxy_address, destination, amount, pending);
+        if (pending == nullptr) {
+            return false;
+        }
+        if (prepared) {
+            quote->amount = amount;
+            quote->fee = pending->fee();
+        }
+        wallet.disposeTransaction(pending);
+        return prepared;
+    });
+}
+
+bool bitmonero_wallet_send(const char *path, const char *password, uint8_t network,
+                           const char *daemon_address, const char *proxy_address,
+                           const char *destination, uint64_t amount, uint64_t maximum_fee,
+                           uint64_t *actual_fee, char *transaction_ids,
+                           size_t transaction_ids_capacity, size_t *transaction_count,
+                           bool *wallet_stored) {
+    if (!valid_wallet_arguments(path, password, network) || amount == 0 || actual_fee == nullptr ||
+        transaction_ids == nullptr || transaction_ids_capacity < 65 || transaction_count == nullptr ||
+        wallet_stored == nullptr || daemon_address == nullptr || proxy_address == nullptr ||
+        destination == nullptr || !Monero::Wallet::addressValid(destination, static_cast<Monero::NetworkType>(network))) {
+        return false;
+    }
+    std::memset(transaction_ids, 0, transaction_ids_capacity);
+    *transaction_count = 0;
+    *wallet_stored = false;
+    return read_wallet([&] { return open_wallet(path, password, network); }, [&](Monero::Wallet &wallet) {
+        Monero::PendingTransaction *pending = nullptr;
+        if (!prepare_transfer(wallet, daemon_address, proxy_address, destination, amount, pending)) {
+            if (pending != nullptr) {
+                wallet.disposeTransaction(pending);
+            }
+            return false;
+        }
+
+        const auto ids = pending->txid();
+        const uint64_t fee = pending->fee();
+        const size_t slot_capacity = 65;
+        const bool ids_fit = !ids.empty() && ids.size() <= transaction_ids_capacity / slot_capacity &&
+            std::all_of(ids.begin(), ids.end(), [](const std::string &id) { return id.size() == 64; });
+        if (fee > maximum_fee || !ids_fit) {
+            wallet.disposeTransaction(pending);
+            return false;
+        }
+
+        const bool committed = pending->commit();
+        wallet.disposeTransaction(pending);
+        if (!committed) {
+            return false;
+        }
+        *actual_fee = fee;
+        for (size_t index = 0; index < ids.size(); ++index) {
+            std::memcpy(transaction_ids + (index * slot_capacity), ids[index].c_str(), slot_capacity);
+        }
+        *transaction_count = ids.size();
+        *wallet_stored = wallet.store("");
+        return true;
+    });
+}

@@ -44,6 +44,11 @@ typedef struct {
     bool failed;
 } bitmonero_wallet_transaction;
 
+typedef struct {
+    uint64_t amount;
+    uint64_t fee;
+} bitmonero_transfer_quote;
+
 bool bitmonero_wallet_create(const char *path, const char *password, uint8_t network, bitmonero_wallet_info *info);
 bool bitmonero_wallet_open(const char *path, const char *password, uint8_t network, bitmonero_wallet_info *info);
 bool bitmonero_wallet_restore(const char *path, const char *password, uint8_t network,
@@ -54,6 +59,16 @@ bool bitmonero_wallet_sync(const char *path, const char *password, uint8_t netwo
                            bitmonero_wallet_snapshot *snapshot,
                            bitmonero_wallet_transaction *transactions,
                            size_t transaction_capacity, size_t *transaction_count);
+bool bitmonero_wallet_estimate_transfer(const char *path, const char *password, uint8_t network,
+                                        const char *daemon_address, const char *proxy_address,
+                                        const char *destination, uint64_t amount,
+                                        bitmonero_transfer_quote *quote);
+bool bitmonero_wallet_send(const char *path, const char *password, uint8_t network,
+                           const char *daemon_address, const char *proxy_address,
+                           const char *destination, uint64_t amount, uint64_t maximum_fee,
+                           uint64_t *actual_fee, char *transaction_ids,
+                           size_t transaction_ids_capacity, size_t *transaction_count,
+                           bool *wallet_stored);
 
 #ifdef __cplusplus
 }
