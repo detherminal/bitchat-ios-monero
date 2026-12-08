@@ -24,6 +24,30 @@ final class NetworkActivationServiceTests: XCTestCase {
         XCTAssertEqual(context.relayController.resetForPanicWipeCallCount, 0)
     }
 
+    func test_userInitiatedNetworkRequestTemporarilyBootstrapsTorWithoutConnectingRelays() {
+        let context = makeService(permission: .denied, favorites: [], torEnabled: true)
+        context.service.start()
+
+        XCTAssertFalse(context.service.activationAllowed)
+        XCTAssertEqual(context.relayController.connectCallCount, 0)
+
+        let holdID = context.service.beginTemporaryUserInitiatedNetworkRequest()
+
+        XCTAssertNotNil(holdID)
+        XCTAssertFalse(context.service.activationAllowed)
+        XCTAssertEqual(context.torController.autoStartAllowedValues, [false, true])
+        XCTAssertEqual(context.torController.startIfNeededCallCount, 1)
+        XCTAssertEqual(context.relayController.connectCallCount, 0)
+        XCTAssertTrue(context.service.isTemporaryUserInitiatedNetworkRequestAllowed(holdID!))
+
+        context.service.endTemporaryUserInitiatedNetworkRequest(holdID!)
+
+        XCTAssertFalse(context.service.isTemporaryUserInitiatedNetworkRequestAllowed(holdID!))
+        XCTAssertFalse(context.service.activationAllowed)
+        XCTAssertEqual(context.torController.autoStartAllowedValues, [false, true, false])
+        XCTAssertEqual(context.relayController.connectCallCount, 0)
+    }
+
     func test_start_defaultsToTorOnInEverydayModeWhenUnset() {
         let context = makeService(permission: .authorized, favorites: [], torEnabled: nil)
 

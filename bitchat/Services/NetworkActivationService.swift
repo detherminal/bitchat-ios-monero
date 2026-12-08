@@ -66,7 +66,7 @@ final class NetworkActivationService: ObservableObject {
     /// actor; see `persistedTorPreference(in:)`.
     nonisolated static let torPreferenceKey = "networkActivationService.userTorEnabled"
     private var torAutoStartDesired: Bool = false
-    private var temporaryTorHolds: Set<UUID> = []
+    private var temporaryNetworkHolds: Set<UUID> = []
     private let storage: UserDefaults
     private let locationPermissionPublisher: AnyPublisher<LocationChannelManager.PermissionState, Never>
     private let mutualFavoritesPublisher: AnyPublisher<Set<Data>, Never>
@@ -192,7 +192,7 @@ final class NetworkActivationService: ObservableObject {
         guard self !== Self.shared || !TestEnvironment.isRunningTests else { return }
         guard !started else { return }
         started = true
-        temporaryTorHolds.removeAll()
+        temporaryNetworkHolds.removeAll()
 
         userTorEnabled = Self.persistedTorPreference(in: storage)
 
@@ -300,7 +300,7 @@ final class NetworkActivationService: ObservableObject {
     func stopForPanic() {
         cancellables.removeAll()
         started = false
-        temporaryTorHolds.removeAll()
+        temporaryNetworkHolds.removeAll()
         reachabilityMonitor.stop()
         activationAllowed = false
         hasNostrGroups = false
@@ -322,14 +322,32 @@ final class NetworkActivationService: ObservableObject {
         guard started, userTorEnabled, reachabilityMonitor.isReachable else {
             return nil
         }
+        return beginTemporaryUserInitiatedNetworkRequest()
+    }
+
+    func endTemporaryTorForPanicRevocation(_ holdID: UUID) {
+        endTemporaryUserInitiatedNetworkRequest(holdID)
+    }
+
+    /// Temporarily opens Tor bootstrap for an explicit foreground action such
+    /// as syncing a wallet. The app-wide activation gate stays closed, so this
+    /// does not connect relays or enable background network work.
+    func beginTemporaryUserInitiatedNetworkRequest() -> UUID? {
+        guard started, reachabilityMonitor.isReachable else { return nil }
         let holdID = UUID()
-        temporaryTorHolds.insert(holdID)
+        temporaryNetworkHolds.insert(holdID)
         reevaluate()
         return holdID
     }
 
-    func endTemporaryTorForPanicRevocation(_ holdID: UUID) {
-        guard temporaryTorHolds.remove(holdID) != nil else { return }
+    func isTemporaryUserInitiatedNetworkRequestAllowed(_ holdID: UUID) -> Bool {
+        started
+            && temporaryNetworkHolds.contains(holdID)
+            && reachabilityMonitor.isReachable
+    }
+
+    func endTemporaryUserInitiatedNetworkRequest(_ holdID: UUID) {
+        guard temporaryNetworkHolds.remove(holdID) != nil else { return }
         guard started else { return }
         reevaluate()
     }
@@ -358,7 +376,7 @@ final class NetworkActivationService: ObservableObject {
     private func reevaluate(proxyPreferenceChanged: Bool = false) {
         guard started else { return }
         let allowed = effectiveAllowed()
-        let torDesired = (allowed || !temporaryTorHolds.isEmpty) && userTorEnabled && reachabilityMonitor.isReachable
+        let torDesired = (allowed || !temporaryNetworkHolds.isEmpty) && userTorEnabled && reachabilityMonitor.isReachable
         let statusChanged = allowed != activationAllowed
         let torChanged = torDesired != torAutoStartDesired
         if statusChanged {

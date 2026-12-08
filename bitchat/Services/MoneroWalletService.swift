@@ -60,13 +60,14 @@ enum MoneroWalletService {
         daemonAddress: String
     ) async throws -> BitMonero.TransferQuote {
         guard let wallet = shared else { throw BitMonero.WalletError.nativeLibraryUnavailable }
-        let proxy = try await authorizedSOCKSProxyAddress()
-        return try await wallet.estimateTransfer(
-            destinationAddress: destinationAddress,
-            amount: amount,
-            daemonAddress: daemonAddress,
-            socksProxyAddress: proxy
-        )
+        return try await withAuthorizedSOCKSProxyAddress { proxy in
+            try await wallet.estimateTransfer(
+                destinationAddress: destinationAddress,
+                amount: amount,
+                daemonAddress: daemonAddress,
+                socksProxyAddress: proxy
+            )
+        }
     }
 
     @MainActor
@@ -77,14 +78,15 @@ enum MoneroWalletService {
         daemonAddress: String
     ) async throws -> BitMonero.TransferReceipt {
         guard let wallet = shared else { throw BitMonero.WalletError.nativeLibraryUnavailable }
-        let proxy = try await authorizedSOCKSProxyAddress()
-        return try await wallet.send(
-            destinationAddress: destinationAddress,
-            amount: amount,
-            maximumFee: maximumFee,
-            daemonAddress: daemonAddress,
-            socksProxyAddress: proxy
-        )
+        return try await withAuthorizedSOCKSProxyAddress { proxy in
+            try await wallet.send(
+                destinationAddress: destinationAddress,
+                amount: amount,
+                maximumFee: maximumFee,
+                daemonAddress: daemonAddress,
+                socksProxyAddress: proxy
+            )
+        }
     }
 
     /// Refreshes wallet balance and chain height only while the app's normal
@@ -93,34 +95,42 @@ enum MoneroWalletService {
     @MainActor
     static func synchronize(daemonAddress: String) async throws -> BitMonero.WalletSnapshot {
         guard let wallet = shared else { throw BitMonero.WalletError.nativeLibraryUnavailable }
-        let proxyAddress = try await authorizedSOCKSProxyAddress()
-        return try await wallet.synchronize(
-            daemonAddress: daemonAddress,
-            socksProxyAddress: proxyAddress
-        )
+        return try await withAuthorizedSOCKSProxyAddress { proxyAddress in
+            try await wallet.synchronize(
+                daemonAddress: daemonAddress,
+                socksProxyAddress: proxyAddress
+            )
+        }
     }
 
     @MainActor
-    private static func authorizedSOCKSProxyAddress() async throws -> String? {
-        guard NetworkActivationService.shared.activationAllowed else {
+    private static func withAuthorizedSOCKSProxyAddress<Value>(
+        _ operation: @MainActor (String?) async throws -> Value
+    ) async throws -> Value {
+        let network = NetworkActivationService.shared
+        guard let holdID = network.beginTemporaryUserInitiatedNetworkRequest() else {
             throw BitMonero.WalletError.networkUnavailable
         }
-        let torRequired = NetworkActivationService.shared.userTorEnabled
+        defer { network.endTemporaryUserInitiatedNetworkRequest(holdID) }
+
+        let torRequired = network.userTorEnabled
         let torReady = torRequired ? await TorManager.shared.awaitReady() : false
-        guard NetworkActivationService.shared.activationAllowed,
-              NetworkActivationService.shared.userTorEnabled == torRequired else {
+        let requestAllowed = network.isTemporaryUserInitiatedNetworkRequestAllowed(holdID)
+        guard requestAllowed, network.userTorEnabled == torRequired else {
             throw BitMonero.WalletError.networkUnavailable
         }
         let route = try BitMonero.NetworkRoute.resolve(
-            activationAllowed: NetworkActivationService.shared.activationAllowed,
+            activationAllowed: requestAllowed,
             torRequired: torRequired,
             torReady: torReady,
             socksProxyAddress: TorManager.socksProxyAddress
         )
+        let proxyAddress: String?
         switch route {
-        case .direct: return nil
-        case .torSocks5(let address): return address
+        case .direct: proxyAddress = nil
+        case .torSocks5(let address): proxyAddress = address
         }
+        return try await operation(proxyAddress)
     }
 
     private static func loadPassword() throws -> Data? {
