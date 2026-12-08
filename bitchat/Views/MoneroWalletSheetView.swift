@@ -47,6 +47,9 @@ struct MoneroWalletSheetView: View {
                     if let walletInfo {
                         walletCard(walletInfo)
                         syncCard
+                        if let walletSnapshot {
+                            transactionHistoryCard(walletSnapshot)
+                        }
                     } else if showingRestore {
                         restoreCard
                     } else {
@@ -234,6 +237,98 @@ struct MoneroWalletSheetView: View {
                 .font(.system(.body, design: .monospaced).weight(.semibold))
                 .accessibilityIdentifier(title == String(localized: "monero.balance.total", defaultValue: "Balance") ? "monero.wallet.balance" : "monero.wallet.unlockedBalance")
         }
+    }
+
+    private func transactionHistoryCard(_ snapshot: BitMonero.WalletSnapshot) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Label(String(localized: "monero.history.title", defaultValue: "Transactions"), systemImage: "list.bullet.rectangle")
+                .font(.headline)
+
+            if snapshot.transactions.isEmpty {
+                Text(String(localized: "monero.history.empty", defaultValue: "No transactions found."))
+                    .font(.footnote)
+                    .foregroundStyle(palette.secondary)
+            } else {
+                ForEach(Array(snapshot.transactions.enumerated()), id: \.element.id) { index, transaction in
+                    transactionRow(transaction)
+                    if index < snapshot.transactions.count - 1 {
+                        Divider()
+                    }
+                }
+            }
+
+            if snapshot.transactionsTruncated {
+                Text(String(localized: "monero.history.truncated", defaultValue: "Showing the most recent 100 transactions."))
+                    .font(.caption)
+                    .foregroundStyle(palette.secondary)
+            }
+        }
+        .padding(16)
+        .background(palette.secondary.opacity(0.12), in: RoundedRectangle(cornerRadius: 16))
+    }
+
+    private func transactionRow(_ transaction: BitMonero.TransactionSnapshot) -> some View {
+        VStack(alignment: .leading, spacing: 7) {
+            HStack {
+                Label(
+                    transaction.isIncoming
+                        ? String(localized: "monero.history.received", defaultValue: "Received")
+                        : String(localized: "monero.history.sent", defaultValue: "Sent"),
+                    systemImage: transaction.isIncoming ? "arrow.down.left" : "arrow.up.right"
+                )
+                .font(.subheadline.weight(.semibold))
+                Spacer()
+                Text("\(transaction.isIncoming ? "+" : "−")\(formattedXMR(transaction.amount)) XMR")
+                    .font(.system(.subheadline, design: .monospaced).weight(.semibold))
+            }
+
+            HStack {
+                Text(transactionStatus(transaction))
+                Spacer()
+                Text(Date(timeIntervalSince1970: TimeInterval(transaction.timestamp)).formatted(date: .abbreviated, time: .shortened))
+            }
+            .font(.caption)
+            .foregroundStyle(palette.secondary)
+
+            Button {
+                UIPasteboard.general.string = transaction.id
+            } label: {
+                Label {
+                    Text(transaction.id)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                } icon: {
+                    Image(systemName: "doc.on.doc")
+                }
+                .font(.system(.caption2, design: .monospaced))
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(palette.secondary)
+            .accessibilityLabel(String(localized: "monero.history.copyTxID", defaultValue: "Copy transaction ID"))
+
+            if !transaction.isIncoming, transaction.fee > 0 {
+                Text(String(
+                    format: String(localized: "monero.history.fee", defaultValue: "Fee: %@ XMR"),
+                    formattedXMR(transaction.fee)
+                ))
+                .font(.caption2)
+                .foregroundStyle(palette.secondary)
+            }
+        }
+        .padding(.vertical, 3)
+    }
+
+    private func transactionStatus(_ transaction: BitMonero.TransactionSnapshot) -> String {
+        if transaction.isFailed {
+            return String(localized: "monero.history.failed", defaultValue: "Failed")
+        }
+        if transaction.isPending {
+            return String(localized: "monero.history.pending", defaultValue: "Pending")
+        }
+        return String(
+            format: String(localized: "monero.history.confirmations", defaultValue: "%llu confirmations"),
+            transaction.confirmations
+        )
     }
 
     private func loadExistingWallet() async {
