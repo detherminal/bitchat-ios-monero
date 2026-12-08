@@ -208,8 +208,19 @@ struct MoneroWalletSheetView: View {
             HStack {
                 Button(String(localized: "common.cancel", defaultValue: "Cancel")) { showingRestore = false }
                     .buttonStyle(.bordered)
-                Button(String(localized: "monero.wallet.restore.action", defaultValue: "Restore")) {
+                    .disabled(isBusy)
+                Button {
                     Task { await restoreWallet() }
+                } label: {
+                    if isBusy {
+                        Label {
+                            Text(String(localized: "monero.wallet.restore.progress", defaultValue: "Restoring wallet…"))
+                        } icon: {
+                            ProgressView()
+                        }
+                    } else {
+                        Text(String(localized: "monero.wallet.restore.action", defaultValue: "Restore"))
+                    }
                 }
                 .buttonStyle(.borderedProminent)
                 .disabled(isBusy || restoreSeed.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)

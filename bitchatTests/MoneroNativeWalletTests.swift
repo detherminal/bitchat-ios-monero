@@ -38,6 +38,35 @@ final class MoneroNativeWalletTests: XCTestCase {
         XCTAssertEqual(reopenedRestored, restored)
     }
 
+    func testNativeWalletReplacementPreservesExistingWalletOnFailure() async throws {
+        let (wallet, walletDirectory) = makeStore()
+        let (source, sourceDirectory) = makeStore()
+        defer {
+            try? FileManager.default.removeItem(at: walletDirectory)
+            try? FileManager.default.removeItem(at: sourceDirectory)
+        }
+
+        let existing = try await wallet.create(network: .testnet)
+        let replacement = try await source.create(network: .stagenet)
+        let phrase = try await source.recoveryPhrase()
+
+        do {
+            _ = try await wallet.replace(seed: "invalid wallet words", network: .stagenet, restoreHeight: 99)
+            XCTFail("An invalid recovery phrase must fail")
+        } catch let error as BitMonero.WalletError {
+            XCTAssertEqual(error, .walletOperationFailed)
+        }
+        let preserved = try await wallet.open()
+        XCTAssertEqual(preserved, existing)
+
+        let restored = try await wallet.replace(seed: phrase, network: .stagenet, restoreHeight: 99)
+        XCTAssertEqual(restored.address, replacement.address)
+        XCTAssertEqual(restored.network, .stagenet)
+        XCTAssertEqual(restored.restoreHeight, 99)
+        let reopened = try await wallet.open()
+        XCTAssertEqual(reopened, restored)
+    }
+
     func testTransfersRejectInvalidAmountAddressAndInsecureDaemon() async throws {
         XCTAssertEqual(BitMonero.version, "0.18.5.4")
         let (wallet, directory) = makeStore()
