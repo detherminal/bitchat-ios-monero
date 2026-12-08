@@ -6,11 +6,13 @@ import UIKit
 struct MoneroWalletSheetView: View {
     @Environment(\.dismiss) private var dismiss
     @ThemedPalette private var palette
+    @AppStorage("monero.daemon.address") private var daemonAddress = ""
 
     @State private var walletInfo: BitMonero.WalletInfo?
     @State private var selectedNetwork = WalletNetwork.mainnet
     @State private var showingRestore = false
     @State private var recoveryPhrase: String?
+    @State private var walletSnapshot: BitMonero.WalletSnapshot?
     @State private var restoreSeed = ""
     @State private var restoreHeight = "0"
     @State private var errorMessage: String?
@@ -44,6 +46,7 @@ struct MoneroWalletSheetView: View {
                 VStack(alignment: .leading, spacing: 16) {
                     if let walletInfo {
                         walletCard(walletInfo)
+                        syncCard
                     } else if showingRestore {
                         restoreCard
                     } else {
@@ -178,6 +181,61 @@ struct MoneroWalletSheetView: View {
         .background(Color.orange.opacity(0.12), in: RoundedRectangle(cornerRadius: 16))
     }
 
+    private var syncCard: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Label(String(localized: "monero.sync.title", defaultValue: "Wallet sync"), systemImage: "arrow.triangle.2.circlepath")
+                .font(.headline)
+            TextField(
+                String(localized: "monero.sync.daemon", defaultValue: "HTTPS daemon URL"),
+                text: $daemonAddress
+            )
+            .keyboardType(.URL)
+            .textInputAutocapitalization(.never)
+            .autocorrectionDisabled()
+            .textFieldStyle(.roundedBorder)
+            Text(String(localized: "monero.sync.privacy", defaultValue: "Use an HTTPS daemon. Sync follows Bitchat’s network and Tor settings."))
+                .font(.footnote)
+                .foregroundStyle(palette.secondary)
+            Button {
+                Task { await synchronizeWallet() }
+            } label: {
+                if isBusy {
+                    ProgressView().frame(maxWidth: .infinity)
+                } else {
+                    Label(String(localized: "monero.sync.action", defaultValue: "Sync wallet"), systemImage: "arrow.clockwise")
+                        .frame(maxWidth: .infinity)
+                }
+            }
+            .buttonStyle(.borderedProminent)
+            .disabled(isBusy || daemonAddress.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+
+            if let walletSnapshot {
+                Divider()
+                balanceRow(String(localized: "monero.balance.total", defaultValue: "Balance"), amount: walletSnapshot.balance)
+                balanceRow(String(localized: "monero.balance.unlocked", defaultValue: "Unlocked"), amount: walletSnapshot.unlockedBalance)
+                Text(String(
+                    format: String(localized: "monero.sync.height", defaultValue: "Wallet height: %llu / daemon height: %llu"),
+                    walletSnapshot.walletHeight,
+                    walletSnapshot.daemonHeight
+                ))
+                .font(.caption)
+                .foregroundStyle(palette.secondary)
+            }
+        }
+        .padding(16)
+        .background(palette.secondary.opacity(0.12), in: RoundedRectangle(cornerRadius: 16))
+    }
+
+    private func balanceRow(_ title: String, amount: UInt64) -> some View {
+        HStack {
+            Text(title)
+            Spacer()
+            Text("\(formattedXMR(amount)) XMR")
+                .font(.system(.body, design: .monospaced).weight(.semibold))
+                .accessibilityIdentifier(title == String(localized: "monero.balance.total", defaultValue: "Balance") ? "monero.wallet.balance" : "monero.wallet.unlockedBalance")
+        }
+    }
+
     private func loadExistingWallet() async {
         guard !isBusy, walletInfo == nil else { return }
         do {
@@ -214,6 +272,22 @@ struct MoneroWalletSheetView: View {
 
     private func revealRecoveryPhrase() async {
         await performWalletOperation { recoveryPhrase = try await MoneroWalletService.recoveryPhrase() }
+    }
+
+    private func synchronizeWallet() async {
+        await performWalletOperation {
+            walletSnapshot = try await MoneroWalletService.synchronize(
+                daemonAddress: daemonAddress.trimmingCharacters(in: .whitespacesAndNewlines)
+            )
+        }
+    }
+
+    private func formattedXMR(_ atomicUnits: UInt64) -> String {
+        let amount = NSDecimalNumber(mantissa: atomicUnits, exponent: -12, isNegative: false)
+        let formatter = NumberFormatter()
+        formatter.numberStyle = .decimal
+        formatter.maximumFractionDigits = 12
+        return formatter.string(from: amount) ?? amount.stringValue
     }
 
     private func performWalletOperation(_ operation: () async throws -> Void) async {
