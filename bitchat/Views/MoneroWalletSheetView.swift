@@ -30,6 +30,14 @@ struct MoneroWalletSheetView: View {
 
     var onTransferSent: ((BitMonero.TransferReceipt, String, UInt64) -> Void)?
 
+    init(
+        initialDestinationAddress: String? = nil,
+        onTransferSent: ((BitMonero.TransferReceipt, String, UInt64) -> Void)? = nil
+    ) {
+        _destinationInput = State(initialValue: initialDestinationAddress ?? "")
+        self.onTransferSent = onTransferSent
+    }
+
     private enum WalletNetwork: String, CaseIterable, Identifiable {
         case mainnet
         case testnet

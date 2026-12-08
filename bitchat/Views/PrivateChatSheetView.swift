@@ -159,7 +159,7 @@ struct ContentPrivateChatSheetView: View {
         }
         #if os(iOS)
         .sheet(isPresented: $showMoneroWalletSheet) {
-            MoneroWalletSheetView(onTransferSent: { receipt, destination, amount in
+            MoneroWalletSheetView(initialDestinationAddress: latestPeerMoneroAddress, onTransferSent: { receipt, destination, amount in
                 guard receipt.transactionIDs.count == 1,
                       let transactionID = receipt.transactionIDs.first,
                       let amountAtomic = Int64(exactly: amount) else { return }
@@ -500,6 +500,16 @@ struct ContentPrivateChatSheetView: View {
         } catch {
             moneroAddressShareError = String(describing: error)
         }
+    }
+
+    private var latestPeerMoneroAddress: String? {
+        guard let peerID = privateConversationModel.selectedPeerID else { return nil }
+        for message in privateInboxModel.messages(for: peerID).reversed() where message.senderPeerID == peerID {
+            if case .address(let address)? = MoneroMessageCodec.decode(message.content) {
+                return address
+            }
+        }
+        return nil
     }
     #endif
 
