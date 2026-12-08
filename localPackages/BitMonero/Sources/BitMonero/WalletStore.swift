@@ -102,14 +102,17 @@ public extension BitMonero {
         public struct Credentials: Sendable {
             let load: @Sendable () throws -> Data?
             let save: @Sendable (Data) throws -> Void
+            let delete: @Sendable () throws -> Void
 
             /// The save operation must finish persisting the credential before it returns.
             public init(
                 load: @escaping @Sendable () throws -> Data?,
-                save: @escaping @Sendable (Data) throws -> Void
+                save: @escaping @Sendable (Data) throws -> Void,
+                delete: @escaping @Sendable () throws -> Void = {}
             ) {
                 self.load = load
                 self.save = save
+                self.delete = delete
             }
         }
 
@@ -131,6 +134,7 @@ public extension BitMonero {
 
         private var active: URL { directory.appendingPathComponent("active", isDirectory: true) }
         private var staging: URL { directory.appendingPathComponent("staging", isDirectory: true) }
+        private var previous: URL { directory.appendingPathComponent("previous", isDirectory: true) }
 
         public init(directory: URL, credentials: Credentials) {
             self.directory = directory
@@ -152,9 +156,33 @@ public extension BitMonero {
             }
         }
 
+        /// Restore into a protected staging directory, then replace the active wallet.
+        public func replace(seed: String, network: Network, restoreHeight: UInt64) async throws -> WalletInfo {
+            guard seed.utf8.count <= 1024, !seed.utf8.contains(0) else {
+                throw WalletError.invalidRecoveryPhrase
+            }
+            let phrase = seed.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+            guard !phrase.isEmpty else { throw WalletError.invalidRecoveryPhrase }
+            return try await perform {
+                try self.replaceExistingWallet(seed: phrase, network: network, restoreHeight: restoreHeight)
+            }
+        }
+
+        /// Removes the wallet files and their Keychain password in one serialized operation.
+        public func delete() async throws {
+            try await perform {
+                guard FileManager.default.fileExists(atPath: self.active.path) else {
+                    throw WalletError.walletNotFound
+                }
+                try Self.removeIfPresent(self.directory)
+                try self.credentials.delete()
+            }
+        }
+
         public func open() async throws -> WalletInfo {
             try await perform {
-                try self.readExistingWallet { path, password, network in
+                try self.recoverInterruptedReplacement()
+                return try self.readExistingWallet { path, password, network in
                     try Self.walletInfo(.open, path: path, password: password, network: network)
                 }
             }
@@ -388,6 +416,43 @@ public extension BitMonero {
                 try? Self.removeIfPresent(staging)
                 throw error
             }
+        }
+
+        private func replaceExistingWallet(seed: String, network: Network, restoreHeight: UInt64) throws -> WalletInfo {
+            try recoverInterruptedReplacement()
+            guard FileManager.default.fileExists(atPath: active.path) else { throw WalletError.walletNotFound }
+            let password = try passwordForWallet(createIfMissing: false)
+            try Self.protectDirectory(directory)
+            try Self.removeIfPresent(staging)
+            try Self.removeIfPresent(previous)
+            try Self.protectDirectory(staging)
+            do {
+                let path = staging.appendingPathComponent("wallet").path
+                let info = try Self.walletInfo(.restore(seed: seed, height: restoreHeight), path: path, password: password, network: network)
+                var options: Data.WritingOptions = [.atomic]
+                #if os(iOS)
+                options.insert(.completeFileProtection)
+                #endif
+                try Data([network.rawValue]).write(to: staging.appendingPathComponent("network"), options: options)
+                try FileManager.default.moveItem(at: active, to: previous)
+                do {
+                    try FileManager.default.moveItem(at: staging, to: active)
+                } catch {
+                    try? FileManager.default.moveItem(at: previous, to: active)
+                    throw error
+                }
+                try Self.removeIfPresent(previous)
+                return info
+            } catch {
+                try? Self.removeIfPresent(staging)
+                throw error
+            }
+        }
+
+        private func recoverInterruptedReplacement() throws {
+            guard !FileManager.default.fileExists(atPath: active.path),
+                  FileManager.default.fileExists(atPath: previous.path) else { return }
+            try FileManager.default.moveItem(at: previous, to: active)
         }
 
         private func readExistingWallet<Value>(

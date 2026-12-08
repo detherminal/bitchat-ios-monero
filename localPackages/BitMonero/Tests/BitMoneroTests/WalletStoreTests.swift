@@ -139,6 +139,47 @@ struct WalletStoreTests {
         #expect(BitMonero.isValidAddress(created.address, network: .stagenet))
     }
 
+    @Test func deleteRemovesWalletAndCredentialAndAllowsRecreation() async throws {
+        guard BitMonero.version != nil else { return }
+        let (wallet, directory) = makeStore()
+        defer { try? FileManager.default.removeItem(at: directory) }
+
+        let created = try await wallet.create(network: .testnet)
+        #expect(try await wallet.open() == created)
+        try await wallet.delete()
+        #expect(!FileManager.default.fileExists(atPath: directory.path))
+        await #expect(throws: WalletError.walletNotFound) {
+            try await wallet.open()
+        }
+        let recreated = try await wallet.create(network: .testnet)
+        #expect(BitMonero.isValidAddress(recreated.address, network: .testnet))
+    }
+
+    @Test func failedReplacementKeepsExistingWalletAndSuccessfulReplacementSwapsIt() async throws {
+        guard BitMonero.version != nil else { return }
+        let (wallet, directory) = makeStore()
+        let (source, sourceDirectory) = makeStore()
+        defer {
+            try? FileManager.default.removeItem(at: directory)
+            try? FileManager.default.removeItem(at: sourceDirectory)
+        }
+
+        let existing = try await wallet.create(network: .testnet)
+        let replacement = try await source.create(network: .stagenet)
+        let replacementSeed = try await source.recoveryPhrase()
+
+        await #expect(throws: WalletError.walletOperationFailed) {
+            try await wallet.replace(seed: "invalid wallet words", network: .stagenet, restoreHeight: 99)
+        }
+        #expect(try await wallet.open() == existing)
+
+        let replaced = try await wallet.replace(seed: replacementSeed, network: .stagenet, restoreHeight: 99)
+        #expect(replaced.address == replacement.address)
+        #expect(replaced.network == .stagenet)
+        #expect(replaced.restoreHeight == 99)
+        #expect(try await wallet.open() == replaced)
+    }
+
     @Test func panicErasesFilesAndBlocksWalletAccessUntilRecoveryCompletes() async throws {
         let (wallet, directory) = makeStore()
         defer { try? FileManager.default.removeItem(at: directory) }
@@ -199,7 +240,8 @@ struct WalletStoreTests {
         let password = OSAllocatedUnfairLock(initialState: Data?.none)
         let credentials = BitMonero.WalletStore.Credentials(
             load: { password.withLock { $0 } },
-            save: { data in password.withLock { $0 = data } }
+            save: { data in password.withLock { $0 = data } },
+            delete: { password.withLock { $0 = nil } }
         )
         return (.init(directory: directory, credentials: credentials), directory)
     }

@@ -11,6 +11,8 @@ struct MoneroWalletSheetView: View {
     @State private var walletInfo: BitMonero.WalletInfo?
     @State private var selectedNetwork = WalletNetwork.mainnet
     @State private var showingRestore = false
+    @State private var showReplaceConfirmation = false
+    @State private var showDeleteConfirmation = false
     @State private var recoveryPhrase: String?
     @State private var walletSnapshot: BitMonero.WalletSnapshot?
     @State private var transferQuote: BitMonero.TransferQuote?
@@ -53,15 +55,15 @@ struct MoneroWalletSheetView: View {
 
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
-                    if let walletInfo {
+                    if showingRestore {
+                        restoreCard
+                    } else if let walletInfo {
                         walletCard(walletInfo)
                         syncCard
                         sendCard
                         if let walletSnapshot {
                             transactionHistoryCard(walletSnapshot)
                         }
-                    } else if showingRestore {
-                        restoreCard
                     } else {
                         setupCard
                     }
@@ -106,6 +108,30 @@ struct MoneroWalletSheetView: View {
                 ))
             }
         }
+        .confirmationDialog(
+            String(localized: "monero.wallet.replace.confirm.title", defaultValue: "Replace this wallet?"),
+            isPresented: $showReplaceConfirmation,
+            titleVisibility: .visible
+        ) {
+            Button(String(localized: "monero.wallet.replace.confirm.action", defaultValue: "Replace wallet"), role: .destructive) {
+                Task { await replaceWallet() }
+            }
+            Button(String(localized: "common.cancel", defaultValue: "Cancel"), role: .cancel) {}
+        } message: {
+            Text(String(localized: "monero.wallet.replace.confirm.message", defaultValue: "The new recovery phrase will replace the wallet currently stored on this device. Make sure you have backed up its recovery phrase."))
+        }
+        .confirmationDialog(
+            String(localized: "monero.wallet.delete.confirm.title", defaultValue: "Delete this wallet?"),
+            isPresented: $showDeleteConfirmation,
+            titleVisibility: .visible
+        ) {
+            Button(String(localized: "monero.wallet.delete.confirm.action", defaultValue: "Delete wallet"), role: .destructive) {
+                Task { await deleteWallet() }
+            }
+            Button(String(localized: "common.cancel", defaultValue: "Cancel"), role: .cancel) {}
+        } message: {
+            Text(String(localized: "monero.wallet.delete.confirm.message", defaultValue: "This removes the wallet and its local password from this device. You will need the recovery phrase to restore it later."))
+        }
     }
 
     private var setupCard: some View {
@@ -143,6 +169,12 @@ struct MoneroWalletSheetView: View {
         VStack(alignment: .leading, spacing: 12) {
             Text(String(localized: "monero.wallet.restore.title", defaultValue: "Restore wallet"))
                 .font(.headline)
+            Picker(String(localized: "monero.wallet.network", defaultValue: "Network"), selection: $selectedNetwork) {
+                Text("Mainnet").tag(WalletNetwork.mainnet)
+                Text("Testnet").tag(WalletNetwork.testnet)
+                Text("Stagenet").tag(WalletNetwork.stagenet)
+            }
+            .pickerStyle(.segmented)
             TextEditor(text: $restoreSeed)
                 .frame(minHeight: 120)
                 .scrollContentBackground(.hidden)
@@ -195,6 +227,25 @@ struct MoneroWalletSheetView: View {
             }
             .buttonStyle(.bordered)
             .disabled(isBusy || recoveryPhrase != nil)
+
+            Button {
+                showingRestore = true
+                restoreSeed = ""
+                restoreHeight = "0"
+                selectedNetwork = WalletNetwork(rawValue: networkRawValue(info.network)) ?? .mainnet
+            } label: {
+                Label(String(localized: "monero.wallet.replace", defaultValue: "Restore another wallet"), systemImage: "arrow.2.squarepath")
+            }
+            .buttonStyle(.bordered)
+            .disabled(isBusy)
+
+            Button(role: .destructive) {
+                showDeleteConfirmation = true
+            } label: {
+                Label(String(localized: "monero.wallet.delete", defaultValue: "Delete wallet"), systemImage: "trash")
+            }
+            .buttonStyle(.bordered)
+            .disabled(isBusy)
         }
         .padding(16)
         .background(palette.secondary.opacity(0.12), in: RoundedRectangle(cornerRadius: 16))
@@ -422,6 +473,10 @@ struct MoneroWalletSheetView: View {
             errorMessage = String(localized: "monero.wallet.restore.invalidHeight", defaultValue: "Enter a valid restore height.")
             return
         }
+        if walletInfo != nil {
+            showReplaceConfirmation = true
+            return
+        }
         await performWalletOperation {
             walletInfo = try await MoneroWalletService.restore(
                 seed: restoreSeed,
@@ -430,6 +485,33 @@ struct MoneroWalletSheetView: View {
             )
             showingRestore = false
             restoreSeed = ""
+        }
+    }
+
+    private func replaceWallet() async {
+        guard let height = UInt64(restoreHeight) else { return }
+        await performWalletOperation {
+            walletInfo = try await MoneroWalletService.replace(
+                seed: restoreSeed,
+                network: selectedNetwork.nativeValue,
+                restoreHeight: height
+            )
+            walletSnapshot = nil
+            recoveryPhrase = nil
+            showingRestore = false
+            restoreSeed = ""
+        }
+    }
+
+    private func deleteWallet() async {
+        await performWalletOperation {
+            try await MoneroWalletService.delete()
+            walletInfo = nil
+            walletSnapshot = nil
+            recoveryPhrase = nil
+            transferStatus = nil
+            destinationInput = ""
+            amountInput = ""
         }
     }
 
@@ -524,6 +606,14 @@ struct MoneroWalletSheetView: View {
         case .mainnet: "Mainnet"
         case .testnet: "Testnet"
         case .stagenet: "Stagenet"
+        }
+    }
+
+    private func networkRawValue(_ network: BitMonero.Network) -> String {
+        switch network {
+        case .mainnet: "mainnet"
+        case .testnet: "testnet"
+        case .stagenet: "stagenet"
         }
     }
 }

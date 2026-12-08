@@ -13,7 +13,11 @@ enum MoneroWalletService {
         .first.map { directory in
             BitMonero.WalletStore(
                 directory: directory.appendingPathComponent("MoneroWallet", isDirectory: true),
-                credentials: .init(load: { try loadPassword() }, save: { try savePassword($0) })
+                credentials: .init(
+                    load: { try loadPassword() },
+                    save: { try savePassword($0) },
+                    delete: { try deletePassword() }
+                )
             )
         }
 
@@ -30,6 +34,16 @@ enum MoneroWalletService {
     static func restore(seed: String, network: BitMonero.Network, restoreHeight: UInt64) async throws -> BitMonero.WalletInfo {
         guard let wallet = shared else { throw BitMonero.WalletError.nativeLibraryUnavailable }
         return try await wallet.restore(seed: seed, network: network, restoreHeight: restoreHeight)
+    }
+
+    static func replace(seed: String, network: BitMonero.Network, restoreHeight: UInt64) async throws -> BitMonero.WalletInfo {
+        guard let wallet = shared else { throw BitMonero.WalletError.nativeLibraryUnavailable }
+        return try await wallet.replace(seed: seed, network: network, restoreHeight: restoreHeight)
+    }
+
+    static func delete() async throws {
+        guard let wallet = shared else { throw BitMonero.WalletError.nativeLibraryUnavailable }
+        try await wallet.delete()
     }
 
     static func recoveryPhrase() async throws -> String {
@@ -152,6 +166,21 @@ enum MoneroWalletService {
             accessible: kSecAttrAccessibleWhenUnlockedThisDeviceOnly
         )
         guard try loadPassword() == data else { throw BitMonero.WalletError.credentialUnavailable }
+    }
+
+    private static func deletePassword() throws {
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service,
+            kSecAttrAccount as String: account
+        ]
+        let status = SecItemDelete(query as CFDictionary)
+        guard status == errSecSuccess || status == errSecItemNotFound else {
+            throw BitMonero.WalletError.credentialUnavailable
+        }
+        guard case .itemNotFound = keychain.loadWithResult(key: account, service: service) else {
+            throw BitMonero.WalletError.credentialUnavailable
+        }
     }
 }
 #endif
