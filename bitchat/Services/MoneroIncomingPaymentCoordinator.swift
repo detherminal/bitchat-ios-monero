@@ -55,6 +55,21 @@ final class MoneroIncomingPaymentCoordinator {
         }
     }
 
+    /// Rebuilds retry work from the app's existing encrypted private-chat
+    /// history. Pending transaction IDs and destinations therefore survive a
+    /// process restart without a second, less protected persistence store.
+    func resumePendingLookups(
+        in messagesByPeerID: [String: [BitchatMessage]],
+        localPeerID: PeerID
+    ) {
+        for candidate in MoneroPendingLookupRecovery.candidates(
+            in: messagesByPeerID,
+            localPeerID: localPeerID
+        ) {
+            received(candidate.announcement, from: candidate.peerID)
+        }
+    }
+
     func cancelAll() {
         tasks.values.forEach { $0.cancel() }
         tasks.removeAll()

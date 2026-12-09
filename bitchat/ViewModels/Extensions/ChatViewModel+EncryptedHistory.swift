@@ -553,6 +553,7 @@ extension ChatViewModel {
         restoreScopedReadReceipts(snapshot.scopedReadReceipts, withheld: snapshot.scopedWithheldReadReceipts)
         var restoredUnreadPeers = Set<PeerID>()
         var restoredFirstUnreadByPeer: [PeerID: String] = [:]
+        var restoredDirectMessagesByPeerID: [String: [BitchatMessage]] = [:]
         let unreadSet = Set(snapshot.unreadPeerIDs)
         for (rawPeerID, messages) in snapshot.messagesByPeerID where !messages.isEmpty {
             let peerID = PeerID(str: rawPeerID)
@@ -569,6 +570,7 @@ extension ChatViewModel {
                     )
                 }
             guard !retained.isEmpty else { continue }
+            restoredDirectMessagesByPeerID[rawPeerID] = retained
             let convID = ConversationID.directPeer(peerID)
             conversations.mergeRestoredPrivateMessages(retained, into: convID)
             if unreadSet.contains(rawPeerID) {
@@ -578,6 +580,12 @@ extension ChatViewModel {
                 }
             }
         }
+#if os(iOS) && canImport(BitMonero)
+        moneroIncomingPaymentCoordinator.resumePendingLookups(
+            in: restoredDirectMessagesByPeerID,
+            localPeerID: myPeerID
+        )
+#endif
         let activeViewedPeer = isAppActive ? selectedPrivateChatPeer : nil
         conversations.mergeRestoredUnreadPeers(
             restoredUnreadPeers,
