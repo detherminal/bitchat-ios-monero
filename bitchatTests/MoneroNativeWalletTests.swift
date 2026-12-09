@@ -20,6 +20,10 @@ final class MoneroNativeWalletTests: XCTestCase {
         }
 
         let created = try await source.create(network: .testnet)
+        let sourceExists = try await source.walletExists()
+        let destinationExists = try await destination.walletExists()
+        XCTAssertTrue(sourceExists)
+        XCTAssertFalse(destinationExists)
         XCTAssertTrue(BitMonero.isValidAddress(created.address, network: .testnet))
         let reopened = try await source.open()
         XCTAssertEqual(reopened, created)
@@ -32,6 +36,8 @@ final class MoneroNativeWalletTests: XCTestCase {
             network: .testnet,
             restoreHeight: 123_456
         )
+        let restoredWalletExists = try await destination.walletExists()
+        XCTAssertTrue(restoredWalletExists)
         XCTAssertEqual(restored.address, created.address)
         XCTAssertEqual(restored.restoreHeight, 123_456)
         let reopenedRestored = try await destination.open()

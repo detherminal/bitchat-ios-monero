@@ -188,6 +188,18 @@ public extension BitMonero {
             }
         }
 
+        /// Checks whether a local wallet is present without opening native wallet files.
+        /// This lets the UI offer an explicit replacement when opening the existing
+        /// wallet fails, while keeping the current wallet untouched until replacement
+        /// restore has completed successfully.
+        public func walletExists() async throws -> Bool {
+            try await perform {
+                try self.recoverInterruptedReplacement()
+                return FileManager.default.fileExists(atPath: self.active.appendingPathComponent("wallet.keys").path)
+                    && FileManager.default.fileExists(atPath: self.active.appendingPathComponent("network").path)
+            }
+        }
+
         /// Synchronizes through the explicitly supplied HTTPS daemon. A SOCKS5
         /// endpoint routes the connection through the app's ready Tor client.
         public func synchronize(daemonAddress: String, socksProxyAddress: String? = nil) async throws -> WalletSnapshot {

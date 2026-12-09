@@ -123,12 +123,15 @@ struct WalletStoreTests {
         }
 
         let created = try await source.create(network: .testnet)
+        #expect(try await source.walletExists())
+        #expect(!(try await destination.walletExists()))
         #expect(BitMonero.isValidAddress(created.address, network: .testnet))
         #expect(try await source.open() == created)
         let seed = try await source.recoveryPhrase()
         #expect(seed.split(separator: " ").count == 25)
 
         let restored = try await destination.restore(seed: seed + "\n", network: .testnet, restoreHeight: 123_456)
+        #expect(try await destination.walletExists())
         #expect(restored.address == created.address)
         #expect(restored.restoreHeight == 123_456)
         #expect(try await destination.open() == restored)

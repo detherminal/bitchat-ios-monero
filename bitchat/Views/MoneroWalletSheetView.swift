@@ -73,6 +73,9 @@ struct MoneroWalletSheetView: View {
                         if let walletSnapshot {
                             transactionHistoryCard(walletSnapshot)
                         }
+                    } else if isBusy {
+                        Label(String(localized: "monero.wallet.open.progress", defaultValue: "Opening wallet…"), systemImage: "lock.fill")
+                            .frame(maxWidth: .infinity, alignment: .leading)
                     } else {
                         setupCard
                     }
@@ -493,6 +496,9 @@ struct MoneroWalletSheetView: View {
 
     private func loadExistingWallet() async {
         guard !isBusy, walletInfo == nil else { return }
+        isBusy = true
+        errorMessage = nil
+        defer { isBusy = false }
         do {
             walletInfo = try await MoneroWalletService.open()
         } catch BitMonero.WalletError.walletNotFound {
@@ -514,8 +520,16 @@ struct MoneroWalletSheetView: View {
             errorMessage = String(localized: "monero.wallet.restore.invalidHeight", defaultValue: "Enter a valid restore height.")
             return
         }
-        if walletInfo != nil {
-            showReplaceConfirmation = true
+        do {
+            let existingWallet = walletInfo != nil
+                ? true
+                : try await MoneroWalletService.walletExists()
+            if existingWallet {
+                showReplaceConfirmation = true
+                return
+            }
+        } catch {
+            errorMessage = String(describing: error)
             return
         }
         await performWalletOperation {

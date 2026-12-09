@@ -31,6 +31,11 @@ enum MoneroWalletService {
         return try await wallet.open()
     }
 
+    static func walletExists() async throws -> Bool {
+        guard let wallet = shared else { throw BitMonero.WalletError.nativeLibraryUnavailable }
+        return try await wallet.walletExists()
+    }
+
     static func restore(seed: String, network: BitMonero.Network, restoreHeight: UInt64) async throws -> BitMonero.WalletInfo {
         guard let wallet = shared else { throw BitMonero.WalletError.nativeLibraryUnavailable }
         return try await wallet.restore(seed: seed, network: network, restoreHeight: restoreHeight)
