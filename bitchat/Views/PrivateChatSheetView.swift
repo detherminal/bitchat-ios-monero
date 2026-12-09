@@ -31,8 +31,9 @@ struct ContentPrivateChatSheetView: View {
     @State private var searchJumpNonce = 0
     @State private var searchTask: Task<Void, Never>?
     #if os(iOS)
-    @State private var moneroAddressShareError: String?
+    @State private var moneroChatError: String?
     @State private var showMoneroWalletSheet = false
+    @State private var showMoneroPaymentRequestSheet = false
     #endif
     /// Set by a query change and kept until a search task runs, so a
     /// timeline refresh that replaces that task still jumps to the newest match.
@@ -139,15 +140,15 @@ struct ContentPrivateChatSheetView: View {
         .foregroundColor(palette.primary)
         #if os(iOS)
         .alert(
-            String(localized: "monero.share.error.title", defaultValue: "Could not share Monero address"),
+            String(localized: "monero.chat.error.title", defaultValue: "Could not send Monero message"),
             isPresented: Binding(
-                get: { moneroAddressShareError != nil },
-                set: { if !$0 { moneroAddressShareError = nil } }
+                get: { moneroChatError != nil },
+                set: { if !$0 { moneroChatError = nil } }
             )
         ) {
-            Button(String(localized: "common.ok", defaultValue: "OK")) { moneroAddressShareError = nil }
+            Button(String(localized: "common.ok", defaultValue: "OK")) { moneroChatError = nil }
         } message: {
-            Text(moneroAddressShareError ?? "")
+            Text(moneroChatError ?? "")
         }
         #endif
         .sheet(isPresented: $showGroupInfoSheet) {
@@ -176,6 +177,24 @@ struct ContentPrivateChatSheetView: View {
                     privateConversationModel.sendMessage(message, to: peerID)
                 }
             })
+        }
+        .sheet(isPresented: $showMoneroPaymentRequestSheet) {
+            MoneroPaymentRequestSheet { amountAtomic, reason in
+                let request = MoneroMessageCodec.PaymentRequest(
+                    amountAtomic: amountAtomic,
+                    reason: reason,
+                    timestampMillis: Int64(Date().timeIntervalSince1970 * 1_000)
+                )
+                guard let message = MoneroMessageCodec.encode(.paymentRequest(request)),
+                      let peerID = privateConversationModel.selectedPeerID else {
+                    moneroChatError = String(localized: "monero.request.invalid", defaultValue: "Check the amount and reason, then try again.")
+                    return false
+                }
+                privateConversationModel.sendMessage(message, to: peerID)
+                return true
+            }
+            .presentationDetents([.medium])
+            .presentationDragIndicator(.visible)
         }
         #endif
         .sheet(
@@ -364,6 +383,16 @@ struct ContentPrivateChatSheetView: View {
                     )
 
                     TopBarIconButton(
+                        systemImage: "creditcard.and.arrow.down",
+                        accessibilityLabel: String(localized: "monero.request.open", defaultValue: "Request Monero payment"),
+                        color: palette.secondary,
+                        action: {
+                            isTextFieldFocused.wrappedValue = false
+                            showMoneroPaymentRequestSheet = true
+                        }
+                    )
+
+                    TopBarIconButton(
                         systemImage: "creditcard",
                         accessibilityLabel: String(localized: "monero.wallet.open", defaultValue: "Open Monero wallet"),
                         color: palette.secondary,
@@ -498,7 +527,7 @@ struct ContentPrivateChatSheetView: View {
             let message = try await MoneroWalletService.addressMessage()
             privateConversationModel.sendMessage(message, to: peerID)
         } catch {
-            moneroAddressShareError = String(describing: error)
+            moneroChatError = String(describing: error)
         }
     }
 
@@ -644,6 +673,67 @@ struct ContentPrivateChatSheetView: View {
         }
     }
 }
+
+#if os(iOS)
+private struct MoneroPaymentRequestSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    @ThemedPalette private var palette
+
+    @State private var amount = ""
+    @State private var reason = ""
+    @State private var errorMessage: String?
+
+    let onSend: (Int64, String) -> Bool
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section(String(localized: "monero.request.details", defaultValue: "Payment request")) {
+                    TextField(String(localized: "monero.request.amount", defaultValue: "Amount in XMR"), text: $amount)
+                        .keyboardType(.decimalPad)
+                        .accessibilityIdentifier("monero.request.amount")
+                    TextField(String(localized: "monero.request.reason", defaultValue: "Reason (optional)"), text: $reason)
+                        .accessibilityIdentifier("monero.request.reason")
+                }
+                Text(String(localized: "monero.request.privacy", defaultValue: "The request will be sent in this private chat. It does not move any funds."))
+                    .font(.footnote)
+                    .foregroundStyle(palette.secondary)
+                if let errorMessage {
+                    Text(errorMessage)
+                        .font(.footnote)
+                        .foregroundStyle(.orange)
+                }
+            }
+            .navigationTitle(String(localized: "monero.request.title", defaultValue: "Request XMR"))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button(String(localized: "common.cancel", defaultValue: "Cancel")) { dismiss() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(String(localized: "monero.request.send", defaultValue: "Send request")) {
+                        guard let parsedAmount = MoneroAmountCodec.parse(amount),
+                              let atomicAmount = Int64(exactly: parsedAmount),
+                              atomicAmount > 0 else {
+                            errorMessage = String(localized: "monero.request.amount.invalid", defaultValue: "Enter a valid amount with up to 12 decimal places.")
+                            return
+                        }
+                        guard reason.utf8.count <= 96, !reason.utf8.contains(0) else {
+                            errorMessage = String(localized: "monero.request.reason.invalid", defaultValue: "Keep the reason under 96 bytes.")
+                            return
+                        }
+                        if onSend(atomicAmount, reason) { dismiss() }
+                    }
+                    .disabled(amount.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    .accessibilityIdentifier("monero.request.send")
+                }
+            }
+        }
+        .themedSheetBackground()
+        .foregroundColor(palette.primary)
+    }
+}
+#endif
 
 private struct PrivateChatWalkieTalkieSheetModifier: ViewModifier {
     let isInline: Bool
