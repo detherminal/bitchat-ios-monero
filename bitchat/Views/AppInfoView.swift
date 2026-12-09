@@ -25,7 +25,9 @@ struct AppInfoView: View {
     #endif
     @ObservedObject private var cashuWallet = CashuWalletStore.shared
     #if os(iOS)
-    @State private var showMoneroWalletSheet = false
+    // A simulator launch argument opens the wallet directly for headless UI
+    // review when the host Mac cannot accept input.
+    @State private var showMoneroWalletSheet = ProcessInfo.processInfo.arguments.contains("--open-monero-wallet")
     #endif
     @ObservedObject private var triBandRadio = TriBandRadioCoordinator.shared
 

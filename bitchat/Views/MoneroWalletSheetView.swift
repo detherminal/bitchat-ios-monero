@@ -71,42 +71,76 @@ struct MoneroWalletSheetView: View {
                 onClose: { dismiss() }
             )
 
-            ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
-                    if showingRestore {
-                        restoreCard
-                    } else if let walletInfo {
-                        walletCard(walletInfo)
-                        syncCard
-                        sendCard
-                        importSignedTransactionCard
-                        if let walletSnapshot {
-                            transactionHistoryCard(walletSnapshot)
+            ScrollViewReader { scrollProxy in
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 16) {
+                        if showingRestore {
+                            restoreCard
+                        } else if let walletInfo {
+                            walletCard(walletInfo)
+                            syncCard
+                            sendCard
+                            importSignedTransactionCard
+                            if let walletSnapshot {
+                                transactionHistoryCard(walletSnapshot)
+                                    .id("monero-transaction-history")
+                            }
+                        } else if isBusy {
+                            Label(String(localized: "monero.wallet.open.progress", defaultValue: "Opening wallet…"), systemImage: "lock.fill")
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        } else {
+                            setupCard
                         }
-                    } else if isBusy {
-                        Label(String(localized: "monero.wallet.open.progress", defaultValue: "Opening wallet…"), systemImage: "lock.fill")
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                    } else {
-                        setupCard
-                    }
 
-                    if let recoveryPhrase {
-                        recoveryCard(recoveryPhrase)
-                    }
+                        if let recoveryPhrase {
+                            recoveryCard(recoveryPhrase)
+                        }
 
-                    if let errorMessage {
-                        Text(errorMessage)
-                            .font(.footnote)
-                            .foregroundStyle(.orange)
-                            .accessibilityIdentifier("monero.wallet.error")
+                        if let errorMessage {
+                            Text(errorMessage)
+                                .font(.footnote)
+                                .foregroundStyle(.orange)
+                                .accessibilityIdentifier("monero.wallet.error")
+                        }
                     }
+                    .padding(16)
                 }
-                .padding(16)
+                .onChange(of: walletSnapshot) { _, snapshot in
+                    #if DEBUG
+                    if snapshot != nil,
+                       ProcessInfo.processInfo.arguments.contains("--show-monero-transactions") {
+                        withAnimation { scrollProxy.scrollTo("monero-transaction-history", anchor: .bottom) }
+                    }
+                    #endif
+                }
             }
         }
         .themedSheetBackground()
         .foregroundColor(palette.primary)
-        .task { await loadExistingWallet() }
+        .task {
+            await loadExistingWallet()
+            if ProcessInfo.processInfo.arguments.contains("--open-monero-wallet"), walletInfo != nil,
+               !daemonAddress.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                await synchronizeWallet()
+            }
+            #if DEBUG
+            if let restoreArgument = ProcessInfo.processInfo.arguments.first(where: {
+                $0.hasPrefix("--rescan-monero-from=")
+            }), let birthdayHeight = UInt64(restoreArgument.split(separator: "=", maxSplits: 1).last ?? ""),
+               walletInfo != nil,
+               !daemonAddress.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                let scanStartHeight = birthdayHeight > 100 ? birthdayHeight - 100 : 0
+                await performWalletOperation {
+                    walletSnapshot = nil
+                    let daemon = daemonAddress.trimmingCharacters(in: .whitespacesAndNewlines)
+                    try await MoneroWalletService.rescan(restoreHeight: scanStartHeight, daemonAddress: daemon)
+                    isSyncing = true
+                    defer { isSyncing = false }
+                    walletSnapshot = try await MoneroWalletService.synchronize(daemonAddress: daemon)
+                }
+            }
+            #endif
+        }
         .sheet(item: $selectedTransaction) { transaction in
             transactionDetailsSheet(transaction)
                 .presentationDetents([.medium, .large])
