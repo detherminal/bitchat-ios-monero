@@ -357,6 +357,15 @@ struct MoneroWalletSheetView: View {
                 Divider()
                 balanceRow(String(localized: "monero.balance.total", defaultValue: "Balance"), amount: walletSnapshot.balance)
                 balanceRow(String(localized: "monero.balance.unlocked", defaultValue: "Unlocked"), amount: walletSnapshot.unlockedBalance)
+                Label(
+                    walletSnapshot.isSynchronized
+                        ? String(localized: "monero.sync.status.complete", defaultValue: "Synchronized")
+                        : String(localized: "monero.sync.status.inProgress", defaultValue: "Syncing"),
+                    systemImage: walletSnapshot.isSynchronized ? "checkmark.circle.fill" : "arrow.triangle.2.circlepath"
+                )
+                .font(.caption)
+                .foregroundStyle(walletSnapshot.isSynchronized ? .green : palette.secondary)
+                .accessibilityIdentifier("monero.sync.status")
                 Text(String(
                     format: String(localized: "monero.sync.height", defaultValue: "Wallet height: %llu / daemon height: %llu"),
                     walletSnapshot.walletHeight,
