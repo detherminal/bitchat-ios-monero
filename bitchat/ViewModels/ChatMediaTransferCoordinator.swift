@@ -279,6 +279,28 @@ final class ChatMediaTransferCoordinator {
         }
     }
 
+    func sendMoneroSignedTransaction(_ transaction: Data, to peerID: PeerID) {
+        guard !peerID.isGroup, !peerID.isGeoDM, !peerID.isGeoChat else {
+            context.addSystemMessage("Signed Monero transactions can only be sent in a direct private chat.")
+            return
+        }
+        let packet: BitchatFilePacket
+        do {
+            packet = try ChatMediaPreparation.prepareMoneroTransactionPacket(transaction)
+        } catch {
+            context.addSystemMessage("The signed Monero transaction is too large to send.")
+            return
+        }
+
+        let message = enqueueMediaMessage(
+            content: "\(MimeType.Category.file.messagePrefix)\(packet.fileName ?? "monero-transaction.bin")",
+            targetPeer: peerID
+        )
+        let transferId = makeTransferID(messageID: message.id)
+        registerTransfer(transferId: transferId, messageID: message.id)
+        beginPrivateMediaSend(packet, to: peerID, transferId: transferId, messageID: message.id)
+    }
+
     private func prepareAndSendImage(
         logContext: String,
         destination: MediaDestination? = nil,

@@ -24,6 +24,7 @@ struct MediaMessageView: View {
     /// (send progress, delivered → read) would not re-render this row.
     private let deliveryStatus: DeliveryStatus
     @State private var showDeliveryDetail = false
+    @State private var pendingMoneroSignedTransaction: String?
 
     init(
         message: BitchatMessage,
@@ -115,6 +116,16 @@ struct MediaMessageView: View {
                 showDeliveryDetail = false
             }
         }
+        #if os(iOS)
+        .sheet(isPresented: Binding(
+            get: { pendingMoneroSignedTransaction != nil },
+            set: { if !$0 { pendingMoneroSignedTransaction = nil } }
+        )) {
+            MoneroWalletSheetView(initialSignedTransaction: pendingMoneroSignedTransaction)
+                .presentationDetents([.large])
+                .presentationDragIndicator(.visible)
+        }
+        #endif
     }
 
     @ViewBuilder
@@ -147,6 +158,31 @@ struct MediaMessageView: View {
                 onDelete: !isFromMe ? { conversationUIModel.deleteMediaMessage(messageID: message.id) } : nil
             )
             .frame(maxWidth: 280)
+        case .moneroTransaction(let url):
+            #if os(iOS)
+            Button {
+                Task {
+                    let data = await Task.detached(priority: .userInitiated) {
+                        try? Data(contentsOf: url, options: [.mappedIfSafe])
+                    }.value
+                    guard let data, !data.isEmpty else { return }
+                    pendingMoneroSignedTransaction = data.base64EncodedString()
+                }
+            } label: {
+                Label(
+                    String(localized: "monero.chat.reviewTransaction", defaultValue: "Review signed Monero transaction"),
+                    systemImage: "bitcoinsign.arrow.circlepath"
+                )
+                .font(.subheadline.weight(.semibold))
+                .padding(12)
+                .background(.secondary.opacity(0.14), in: RoundedRectangle(cornerRadius: 12))
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("monero.chat.reviewTransaction")
+            #else
+            Label("Signed Monero transaction", systemImage: "doc.text")
+                .font(.subheadline)
+            #endif
         }
     }
 

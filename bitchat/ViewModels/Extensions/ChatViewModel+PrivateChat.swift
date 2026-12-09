@@ -266,6 +266,11 @@ extension ChatViewModel {
     }
 
     @MainActor
+    func sendMoneroSignedTransaction(_ transaction: Data, to peerID: PeerID) {
+        mediaTransferCoordinator.sendMoneroSignedTransaction(transaction, to: peerID)
+    }
+
+    @MainActor
     func enqueueMediaMessage(content: String, targetPeer: PeerID?) -> BitchatMessage {
         let message = mediaTransferCoordinator.enqueueMediaMessage(content: content, targetPeer: targetPeer)
         if let targetPeer,

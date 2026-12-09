@@ -176,6 +176,10 @@ struct ContentPrivateChatSheetView: View {
                    let peerID = privateConversationModel.selectedPeerID {
                     privateConversationModel.sendMessage(message, to: peerID)
                 }
+            }, onPreparedTransaction: { prepared in
+                guard let peerID = privateConversationModel.selectedPeerID,
+                      let transaction = Data(base64Encoded: prepared.base64) else { return }
+                privateConversationModel.sendMoneroSignedTransaction(transaction, to: peerID)
             })
         }
         .sheet(isPresented: $showMoneroPaymentRequestSheet) {

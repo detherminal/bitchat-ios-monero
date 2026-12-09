@@ -13,6 +13,7 @@ extension BitchatMessage {
     enum Media {
         case voice(URL)
         case image(URL)
+        case moneroTransaction(URL)
     }
 
     // Cache the directory lookup to avoid repeated FileManager calls during view rendering
@@ -64,6 +65,22 @@ extension BitchatMessage {
         }
         if let url = url(for: .image) {
             return .image(url)
+        }
+        if isPrivate,
+           sender != nickname,
+           senderPeerID?.isGeoDM != true,
+           senderPeerID?.isGeoChat != true,
+           senderPeerID?.isGroup != true,
+           content.hasPrefix(MimeType.Category.file.messagePrefix),
+           let filename = String(content.dropFirst(MimeType.Category.file.messagePrefix.count)).trimmedOrNilIfEmpty,
+           Self.isSafeMediaFilename(filename),
+           filename.hasPrefix("monero-tx-"),
+           filename.hasSuffix(".bin") {
+            let direction = sender == nickname ? "outgoing" : "incoming"
+            let directory = baseDirectory
+                .appendingPathComponent("files", isDirectory: true)
+                .appendingPathComponent(direction, isDirectory: true)
+            return .moneroTransaction(directory.appendingPathComponent(filename))
         }
         return nil
     }

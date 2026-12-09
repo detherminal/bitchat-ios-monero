@@ -33,15 +33,18 @@ struct MoneroWalletSheetView: View {
     @State private var signedTransactionInput = ""
 
     var onTransferSent: ((BitMonero.TransferReceipt, String, UInt64) -> Void)?
+    var onPreparedTransaction: ((BitMonero.PreparedTransaction) -> Void)?
 
     init(
         initialDestinationAddress: String? = nil,
         onTransferSent: ((BitMonero.TransferReceipt, String, UInt64) -> Void)? = nil,
-        initialSignedTransaction: String? = nil
+        initialSignedTransaction: String? = nil,
+        onPreparedTransaction: ((BitMonero.PreparedTransaction) -> Void)? = nil
     ) {
         _destinationInput = State(initialValue: initialDestinationAddress ?? "")
         _signedTransactionInput = State(initialValue: initialSignedTransaction ?? "")
         self.onTransferSent = onTransferSent
+        self.onPreparedTransaction = onPreparedTransaction
     }
 
     private enum WalletNetwork: String, CaseIterable, Identifiable {
@@ -114,6 +117,11 @@ struct MoneroWalletSheetView: View {
             isPresented: $showTransferConfirmation,
             titleVisibility: .visible
         ) {
+            if onPreparedTransaction != nil {
+                Button(String(localized: "monero.send.prepareForChat", defaultValue: "Prepare signed transaction for chat")) {
+                    Task { await prepareTransactionForChat() }
+                }
+            }
             Button(String(localized: "monero.send.confirm.action", defaultValue: "Send XMR"), role: .destructive) {
                 Task { await sendTransfer() }
             }
@@ -802,6 +810,31 @@ struct MoneroWalletSheetView: View {
                 // The broadcast already succeeded; keep its TxID visible if refresh fails.
             }
             isSyncing = false
+        }
+    }
+
+    private func prepareTransactionForChat() async {
+        guard let transferQuote,
+              let destination = reviewedDestination,
+              let amount = reviewedAmount,
+              let onPreparedTransaction else { return }
+        await performWalletOperation {
+            let prepared = try await MoneroWalletService.createSignedTransaction(
+                destinationAddress: destination,
+                amount: amount,
+                maximumFee: transferQuote.fee,
+                daemonAddress: daemonAddress.trimmingCharacters(in: .whitespacesAndNewlines)
+            )
+            onPreparedTransaction(prepared)
+            self.transferQuote = nil
+            self.reviewedDestination = nil
+            self.reviewedAmount = nil
+            amountInput = ""
+            destinationInput = ""
+            transferStatus = String(
+                format: String(localized: "monero.send.prepared", defaultValue: "Signed transaction %@ sent in chat. It has not been broadcast."),
+                prepared.id
+            )
         }
     }
 

@@ -297,6 +297,11 @@ final class PrivateConversationModel {
         chatViewModel.sendPrivateMessage(content, to: peerID)
     }
 
+    @MainActor
+    func sendMoneroSignedTransaction(_ transaction: Data, to peerID: PeerID) {
+        chatViewModel.sendMoneroSignedTransaction(transaction, to: peerID)
+    }
+
     func disappearingTimer(for peerID: PeerID) -> DisappearingTimer {
         _ = settingsRevision
         return chatViewModel.disappearingTimer(for: peerID)

@@ -98,6 +98,7 @@ struct TextMessageView: View, Equatable {
                 showDeliveryDetail = false
             }
         }
+        #if os(iOS) && canImport(BitMonero)
         .sheet(isPresented: Binding(
             get: { pendingMoneroSignedTransaction != nil },
             set: { if !$0 { pendingMoneroSignedTransaction = nil } }
@@ -106,13 +107,18 @@ struct TextMessageView: View, Equatable {
                 .presentationDetents([.large])
                 .presentationDragIndicator(.visible)
         }
+        #endif
     }
 
     private var canImportMoneroSignedTransaction: Bool {
+        #if os(iOS) && canImport(BitMonero)
         privatePeer != nil
             && privatePeer?.isGroup == false
             && privatePeer?.isGeoDM == false
             && privatePeer?.isGeoChat == false
+        #else
+        false
+        #endif
     }
 
     /// Modern Liquid Glass chat bubble layout (no IRC `<@name>` brackets).

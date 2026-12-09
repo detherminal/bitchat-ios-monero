@@ -10,6 +10,27 @@ import AppKit
 
 struct ChatMediaPreparationTests {
     @Test
+    func prepareMoneroTransactionPacket_buildsOpaquePrivateFile() throws {
+        let transaction = Data((0..<128).map(UInt8.init))
+
+        let packet = try ChatMediaPreparation.prepareMoneroTransactionPacket(transaction)
+
+        #expect(packet.fileName?.hasPrefix("monero-tx-") == true)
+        #expect(packet.fileName?.hasSuffix(".bin") == true)
+        #expect(packet.mimeType == "application/octet-stream")
+        #expect(packet.fileSize == UInt64(transaction.count))
+        #expect(packet.content == transaction)
+        #expect(packet.encode() != nil)
+    }
+
+    @Test
+    func prepareMoneroTransactionPacket_rejectsEmptyTransaction() {
+        #expect(throws: ChatMediaPreparationError.invalidMoneroTransaction) {
+            try ChatMediaPreparation.prepareMoneroTransactionPacket(Data())
+        }
+    }
+
+    @Test
     func prepareVoiceNotePacket_buildsEncodedAudioPacket() throws {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("voice-\(UUID().uuidString).m4a")
         try Data("voice".utf8).write(to: url, options: .atomic)

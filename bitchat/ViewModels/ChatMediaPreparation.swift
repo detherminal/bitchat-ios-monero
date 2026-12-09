@@ -3,6 +3,7 @@ import Foundation
 
 enum ChatMediaPreparationError: Error, Equatable {
     case encodingFailed
+    case invalidMoneroTransaction
     case voiceNoteTooLarge(bytes: Int)
     case imageTooLarge(bytes: Int)
 }
@@ -13,6 +14,20 @@ struct ChatPreparedImage {
 }
 
 enum ChatMediaPreparation {
+    static func prepareMoneroTransactionPacket(_ transaction: Data) throws -> BitchatFilePacket {
+        guard !transaction.isEmpty else {
+            throw ChatMediaPreparationError.invalidMoneroTransaction
+        }
+        let packet = BitchatFilePacket(
+            fileName: "monero-tx-\(UUID().uuidString.lowercased()).bin",
+            fileSize: UInt64(transaction.count),
+            mimeType: "application/octet-stream",
+            content: transaction
+        )
+        guard packet.canEncode else { throw ChatMediaPreparationError.encodingFailed }
+        return packet
+    }
+
     static func prepareVoiceNotePacket(at url: URL) throws -> BitchatFilePacket {
         let attributes = try FileManager.default.attributesOfItem(atPath: url.path)
         guard let fileSize = attributes[.size] as? Int else {
