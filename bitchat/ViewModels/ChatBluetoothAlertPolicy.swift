@@ -20,10 +20,16 @@ enum ChatBluetoothAlertPolicy {
                 message: String(localized: "content.alert.bluetooth_required.permission", comment: "Message shown when Bluetooth permission is missing")
             )
         case .unsupported:
+            #if targetEnvironment(simulator)
+            // The simulator has no CoreBluetooth hardware. Keep non-Bluetooth
+            // flows such as the Monero wallet usable without a blocking alert.
+            ChatBluetoothAlertUpdate(isPresented: false, message: nil)
+            #else
             ChatBluetoothAlertUpdate(
                 isPresented: true,
                 message: String(localized: "content.alert.bluetooth_required.unsupported", comment: "Message shown when the device lacks Bluetooth support")
             )
+            #endif
         case .poweredOn:
             ChatBluetoothAlertUpdate(isPresented: false, message: "")
         case .unknown, .resetting:

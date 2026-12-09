@@ -20,6 +20,19 @@ struct ChatBluetoothAlertPolicyTests {
     }
 
     @Test
+    func unsupportedStateDoesNotBlockSimulatorFlows() {
+        let update = ChatBluetoothAlertPolicy.update(for: .unsupported)
+
+        #if targetEnvironment(simulator)
+        #expect(!update.isPresented)
+        #expect(update.message == nil)
+        #else
+        #expect(update.isPresented)
+        #expect(update.message?.isEmpty == false)
+        #endif
+    }
+
+    @Test
     func poweredOnHidesAndClearsAlertMessage() {
         let update = ChatBluetoothAlertPolicy.update(for: .poweredOn)
 
