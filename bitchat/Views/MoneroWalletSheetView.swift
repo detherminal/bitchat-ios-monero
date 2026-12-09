@@ -496,11 +496,7 @@ struct MoneroWalletSheetView: View {
                         HStack(spacing: 8) {
                             ProgressView()
                                 .controlSize(.small)
-                            Text(String(
-                                format: String(localized: "monero.sync.progress", defaultValue: "Scanning block %llu of %llu"),
-                                syncProgress.walletHeight,
-                                syncProgress.daemonHeight
-                            ))
+                            Text("\(String(localized: "monero.sync.progressLabel", defaultValue: "Wallet height")) \(syncProgress.walletHeight.formatted()) / \(syncProgress.daemonHeight.formatted())")
                             .font(.caption.monospacedDigit())
                             .foregroundStyle(palette.secondary)
                             .accessibilityIdentifier("monero.sync.progress")
