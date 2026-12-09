@@ -39,7 +39,7 @@ final class MoneroNativeWalletTests: XCTestCase {
         let restoredWalletExists = try await destination.walletExists()
         XCTAssertTrue(restoredWalletExists)
         XCTAssertEqual(restored.address, created.address)
-        XCTAssertEqual(restored.restoreHeight, 123_456)
+        XCTAssertEqual(restored.restoreHeight, 123_356)
         let reopenedRestored = try await destination.open()
         XCTAssertEqual(reopenedRestored, restored)
     }
@@ -68,7 +68,7 @@ final class MoneroNativeWalletTests: XCTestCase {
         let restored = try await wallet.replace(seed: phrase, network: .stagenet, restoreHeight: 99)
         XCTAssertEqual(restored.address, replacement.address)
         XCTAssertEqual(restored.network, .stagenet)
-        XCTAssertEqual(restored.restoreHeight, 99)
+        XCTAssertEqual(restored.restoreHeight, 0)
         let reopened = try await wallet.open()
         XCTAssertEqual(reopened, restored)
     }

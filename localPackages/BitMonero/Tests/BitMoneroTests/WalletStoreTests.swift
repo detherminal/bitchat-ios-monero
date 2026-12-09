@@ -133,7 +133,7 @@ struct WalletStoreTests {
         let restored = try await destination.restore(seed: seed + "\n", network: .testnet, restoreHeight: 123_456)
         #expect(try await destination.walletExists())
         #expect(restored.address == created.address)
-        #expect(restored.restoreHeight == 123_456)
+        #expect(restored.restoreHeight == 123_356)
         #expect(try await destination.open() == restored)
 
         await #expect(throws: WalletError.walletAlreadyExists) {
@@ -195,7 +195,7 @@ struct WalletStoreTests {
         let replaced = try await wallet.replace(seed: replacementSeed, network: .stagenet, restoreHeight: 99)
         #expect(replaced.address == replacement.address)
         #expect(replaced.network == .stagenet)
-        #expect(replaced.restoreHeight == 99)
+        #expect(replaced.restoreHeight == 0)
         #expect(try await wallet.open() == replaced)
     }
 

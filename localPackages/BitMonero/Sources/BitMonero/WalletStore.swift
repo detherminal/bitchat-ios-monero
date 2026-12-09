@@ -151,8 +151,9 @@ public extension BitMonero {
             }
             let phrase = seed.split(whereSeparator: \.isWhitespace).joined(separator: " ")
             guard !phrase.isEmpty else { throw WalletError.invalidRecoveryPhrase }
+            let scanStartHeight = Self.restoreScanStartHeight(restoreHeight)
             return try await perform {
-                try self.provision(.restore(seed: phrase, height: restoreHeight), network: network)
+                try self.provision(.restore(seed: phrase, height: scanStartHeight), network: network)
             }
         }
 
@@ -163,8 +164,9 @@ public extension BitMonero {
             }
             let phrase = seed.split(whereSeparator: \.isWhitespace).joined(separator: " ")
             guard !phrase.isEmpty else { throw WalletError.invalidRecoveryPhrase }
+            let scanStartHeight = Self.restoreScanStartHeight(restoreHeight)
             return try await perform {
-                try self.replaceExistingWallet(seed: phrase, network: network, restoreHeight: restoreHeight)
+                try self.replaceExistingWallet(seed: phrase, network: network, restoreHeight: scanStartHeight)
             }
         }
 
@@ -571,6 +573,12 @@ public extension BitMonero {
                   components.user == nil, components.password == nil,
                   components.query == nil, components.fragment == nil else { return false }
             return true
+        }
+
+        /// Match Android's birthday-height safety margin so an output mined just
+        /// before the supplied height is still included in the restored wallet.
+        private static func restoreScanStartHeight(_ birthdayHeight: UInt64) -> UInt64 {
+            birthdayHeight > 100 ? birthdayHeight - 100 : 0
         }
 
         private static func walletInfo(
