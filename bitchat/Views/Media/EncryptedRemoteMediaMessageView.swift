@@ -80,6 +80,7 @@ struct EncryptedRemoteMediaMessageView: View {
     @State private var inMemoryImage: ImageDownsampler.PlatformImage?
     @State private var loadingDescriptorHash: String?
     @State private var showDeliveryDetail = false
+    @State private var pendingMoneroSignedTransaction: String?
 
     private var isLoadingCurrentDescriptor: Bool {
         loadingDescriptorHash == descriptor.h
@@ -252,6 +253,16 @@ struct EncryptedRemoteMediaMessageView: View {
                 showDeliveryDetail = false
             }
         }
+        #if os(iOS) && canImport(BitMonero)
+        .sheet(isPresented: Binding(
+            get: { pendingMoneroSignedTransaction != nil },
+            set: { if !$0 { pendingMoneroSignedTransaction = nil } }
+        )) {
+            MoneroWalletSheetView(initialSignedTransaction: pendingMoneroSignedTransaction)
+                .presentationDetents([.large])
+                .presentationDragIndicator(.visible)
+        }
+        #endif
     }
 
     @ViewBuilder
@@ -281,6 +292,8 @@ struct EncryptedRemoteMediaMessageView: View {
                     onDelete: nil
                 )
                 .frame(maxWidth: 280)
+            } else if canImportMoneroTransaction {
+                moneroTransactionAction(localURL: localURL, data: nil)
             } else {
                 genericPlaceholder(
                     icon: "doc.fill",
@@ -293,6 +306,8 @@ struct EncryptedRemoteMediaMessageView: View {
             } else if descriptor.isImage, let image = inMemoryImage {
                 ephemeralImageView(image: image)
                     .frame(maxWidth: 280)
+            } else if canImportMoneroTransaction {
+                moneroTransactionAction(localURL: nil, data: inMemoryData)
             } else {
                 genericPlaceholder(
                     icon: "doc.fill",
@@ -412,6 +427,52 @@ struct EncryptedRemoteMediaMessageView: View {
         .padding(.vertical, 10)
         .background(palette.cardBackground)
         .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+    }
+
+    private var canImportMoneroTransaction: Bool {
+        #if os(iOS) && canImport(BitMonero)
+        !conversationUIModel.isSentByCurrentUser(message)
+            && descriptor.isMoneroTransaction
+            && privatePeer?.isGroup == false
+            && privatePeer?.isGeoDM == false
+            && privatePeer?.isGeoChat == false
+        #else
+        false
+        #endif
+    }
+
+    @ViewBuilder
+    private func moneroTransactionAction(localURL: URL?, data: Data?) -> some View {
+        #if os(iOS) && canImport(BitMonero)
+        Button {
+            Task {
+                let transaction: Data?
+                if let data {
+                    transaction = data
+                } else if let localURL {
+                    transaction = await Task.detached(priority: .userInitiated) {
+                        try? Data(contentsOf: localURL, options: [.mappedIfSafe])
+                    }.value
+                } else {
+                    transaction = nil
+                }
+                guard let transaction, !transaction.isEmpty else { return }
+                pendingMoneroSignedTransaction = transaction.base64EncodedString()
+            }
+        } label: {
+            Label(
+                String(localized: "monero.chat.reviewTransaction", defaultValue: "Review signed Monero transaction"),
+                systemImage: "bitcoinsign.arrow.circlepath"
+            )
+            .font(.subheadline.weight(.semibold))
+            .padding(12)
+            .background(.secondary.opacity(0.14), in: RoundedRectangle(cornerRadius: 12))
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("monero.chat.reviewTransaction")
+        #else
+        genericPlaceholder(icon: "doc.fill", label: descriptor.n)
+        #endif
     }
 
     @MainActor

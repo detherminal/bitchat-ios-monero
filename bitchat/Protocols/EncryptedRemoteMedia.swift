@@ -79,6 +79,12 @@ struct EncryptedRemoteMediaDescriptor: Codable, Equatable, Sendable {
         m.lowercased().hasPrefix("audio/")
     }
 
+    var isMoneroTransaction: Bool {
+        m.lowercased() == "application/octet-stream"
+            && n.hasPrefix("monero-tx-")
+            && n.hasSuffix(".bin")
+    }
+
     var safeFileExtension: String {
         let ext = URL(fileURLWithPath: n).pathExtension.lowercased()
         if Self.allowedFileExtensions.contains(ext) {

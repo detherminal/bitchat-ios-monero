@@ -16,6 +16,44 @@ import Testing
 @MainActor
 struct BlossomEncryptedMediaServiceTests {
 
+    @Test
+    func transactionFilesAreRecognizedOnlyByTheExpectedMimeAndName() {
+        let transaction = EncryptedRemoteMediaDescriptor(
+            v: EncryptedRemoteMediaDescriptor.currentVersion,
+            u: "https://blossom.example.com/blob",
+            k: "key",
+            h: "hash",
+            p: "plain-hash",
+            m: "application/octet-stream",
+            n: "monero-tx-example.bin",
+            s: 128
+        )
+        let wrongMime = EncryptedRemoteMediaDescriptor(
+            v: transaction.v,
+            u: transaction.u,
+            k: transaction.k,
+            h: transaction.h,
+            p: transaction.p,
+            m: "application/pdf",
+            n: transaction.n,
+            s: transaction.s
+        )
+        let wrongName = EncryptedRemoteMediaDescriptor(
+            v: transaction.v,
+            u: transaction.u,
+            k: transaction.k,
+            h: transaction.h,
+            p: transaction.p,
+            m: transaction.m,
+            n: "ordinary-file.bin",
+            s: transaction.s
+        )
+
+        #expect(transaction.isMoneroTransaction)
+        #expect(!wrongMime.isMoneroTransaction)
+        #expect(!wrongName.isMoneroTransaction)
+    }
+
     private func makeIsolatedDefaults(
         serverURL: String? = "https://blossom.example.com"
     ) throws -> (UserDefaults, String) {
