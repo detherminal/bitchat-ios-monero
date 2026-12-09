@@ -231,332 +231,394 @@ struct MoneroWalletSheetView: View {
     }
 
     private var setupCard: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Text(String(localized: "monero.wallet.network", defaultValue: "Network"))
-                .font(.headline)
-            Picker(String(localized: "monero.wallet.network", defaultValue: "Network"), selection: $selectedNetwork) {
-                Text("Mainnet").tag(WalletNetwork.mainnet)
-                Text("Testnet").tag(WalletNetwork.testnet)
-                Text("Stagenet").tag(WalletNetwork.stagenet)
-            }
-            .pickerStyle(.segmented)
+        ThemedCard {
+            VStack(alignment: .leading, spacing: 12) {
+                Text(String(localized: "monero.wallet.network", defaultValue: "Network"))
+                    .font(.headline)
+                Picker(String(localized: "monero.wallet.network", defaultValue: "Network"), selection: $selectedNetwork) {
+                    Text("Mainnet").tag(WalletNetwork.mainnet)
+                    Text("Testnet").tag(WalletNetwork.testnet)
+                    Text("Stagenet").tag(WalletNetwork.stagenet)
+                }
+                .pickerStyle(.segmented)
 
-            Button {
-                Task { await createWallet() }
-            } label: {
-                Label(String(localized: "monero.wallet.create", defaultValue: "Create wallet"), systemImage: "plus.circle.fill")
-                    .frame(maxWidth: .infinity)
-            }
-            .buttonStyle(.borderedProminent)
-            .disabled(isBusy)
+                Button {
+                    Task { await createWallet() }
+                } label: {
+                    Label(String(localized: "monero.wallet.create", defaultValue: "Create wallet"), systemImage: "plus.circle.fill")
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.borderedProminent)
+                .disabled(isBusy)
 
-            Button(String(localized: "monero.wallet.restore", defaultValue: "Restore from recovery phrase")) {
-                showingRestore = true
+                Button(String(localized: "monero.wallet.restore", defaultValue: "Restore from recovery phrase")) {
+                    showingRestore = true
+                }
+                .frame(maxWidth: .infinity)
+                .buttonStyle(.bordered)
+                .disabled(isBusy)
             }
-            .frame(maxWidth: .infinity)
-            .buttonStyle(.bordered)
-            .disabled(isBusy)
         }
-        .padding(16)
-        .background(palette.secondary.opacity(0.12), in: RoundedRectangle(cornerRadius: 16))
     }
 
     private var restoreCard: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text(String(localized: "monero.wallet.restore.title", defaultValue: "Restore wallet"))
-                .font(.headline)
-            Picker(String(localized: "monero.wallet.network", defaultValue: "Network"), selection: $selectedNetwork) {
-                Text("Mainnet").tag(WalletNetwork.mainnet)
-                Text("Testnet").tag(WalletNetwork.testnet)
-                Text("Stagenet").tag(WalletNetwork.stagenet)
-            }
-            .pickerStyle(.segmented)
-            TextEditor(text: $restoreSeed)
-                .frame(minHeight: 120)
-                .scrollContentBackground(.hidden)
-                .padding(8)
-                .background(palette.secondary.opacity(0.12), in: RoundedRectangle(cornerRadius: 12))
-                .accessibilityLabel(String(localized: "monero.wallet.restore.phrase", defaultValue: "Recovery phrase"))
-            TextField(String(localized: "monero.wallet.restore.height", defaultValue: "Restore height (0 to scan from the start)"), text: $restoreHeight)
-                .keyboardType(.numberPad)
-                .textFieldStyle(.roundedBorder)
-            HStack {
-                Button(String(localized: "common.cancel", defaultValue: "Cancel")) { showingRestore = false }
-                    .buttonStyle(.bordered)
-                    .disabled(isBusy)
-                Button {
-                    Task { await restoreWallet() }
-                } label: {
-                    if isBusy {
-                        Label {
-                            Text(String(localized: "monero.wallet.restore.progress", defaultValue: "Restoring wallet…"))
-                        } icon: {
-                            ProgressView()
-                        }
-                    } else {
-                        Text(String(localized: "monero.wallet.restore.action", defaultValue: "Restore"))
-                    }
+        ThemedCard {
+            VStack(alignment: .leading, spacing: 12) {
+                Text(String(localized: "monero.wallet.restore.title", defaultValue: "Restore wallet"))
+                    .font(.headline)
+                Picker(String(localized: "monero.wallet.network", defaultValue: "Network"), selection: $selectedNetwork) {
+                    Text("Mainnet").tag(WalletNetwork.mainnet)
+                    Text("Testnet").tag(WalletNetwork.testnet)
+                    Text("Stagenet").tag(WalletNetwork.stagenet)
                 }
-                .buttonStyle(.borderedProminent)
-                .disabled(isBusy || restoreSeed.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                .pickerStyle(.segmented)
+                TextEditor(text: $restoreSeed)
+                    .frame(minHeight: 120)
+                    .scrollContentBackground(.hidden)
+                    .padding(8)
+                    .background(palette.secondary.opacity(0.12), in: RoundedRectangle(cornerRadius: 12))
+                    .accessibilityLabel(String(localized: "monero.wallet.restore.phrase", defaultValue: "Recovery phrase"))
+                TextField(String(localized: "monero.wallet.restore.height", defaultValue: "Restore height (0 to scan from the start)"), text: $restoreHeight)
+                    .keyboardType(.numberPad)
+                    .textFieldStyle(.roundedBorder)
+                HStack {
+                    Button(String(localized: "common.cancel", defaultValue: "Cancel")) { showingRestore = false }
+                        .buttonStyle(.bordered)
+                        .disabled(isBusy)
+                    Button {
+                        Task { await restoreWallet() }
+                    } label: {
+                        if isBusy {
+                            Label {
+                                Text(String(localized: "monero.wallet.restore.progress", defaultValue: "Restoring wallet…"))
+                            } icon: {
+                                ProgressView()
+                            }
+                        } else {
+                            Text(String(localized: "monero.wallet.restore.action", defaultValue: "Restore"))
+                        }
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(isBusy || restoreSeed.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                }
             }
         }
-        .padding(16)
-        .background(palette.secondary.opacity(0.12), in: RoundedRectangle(cornerRadius: 16))
     }
 
     private func walletCard(_ info: BitMonero.WalletInfo) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                Label(String(localized: "monero.wallet.ready", defaultValue: "Wallet ready"), systemImage: "checkmark.circle.fill")
-                    .font(.headline)
-                    .foregroundStyle(.green)
-                Spacer()
-                Text(networkName(info.network))
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(palette.secondary)
-            }
-            Text(info.address)
-                .font(.system(.footnote, design: .monospaced))
-                .textSelection(.enabled)
-                .accessibilityIdentifier("monero.wallet.address")
-            LabeledContent(
-                String(localized: "monero.wallet.restoreHeight", defaultValue: "Restore height"),
-                value: String(info.restoreHeight)
-            )
-            .font(.caption)
-            .foregroundStyle(palette.secondary)
-            .accessibilityIdentifier("monero.wallet.restoreHeight")
-            Button {
-                UIPasteboard.general.string = info.address
-            } label: {
-                Label(String(localized: "monero.wallet.copyAddress", defaultValue: "Copy address"), systemImage: "doc.on.doc")
-            }
-            .buttonStyle(.bordered)
+        ThemedCard(padding: 16, spacing: 14) {
+            VStack(alignment: .leading, spacing: 14) {
+                HStack(alignment: .firstTextBaseline) {
+                    Label(String(localized: "monero.wallet.ready", defaultValue: "Monero wallet"), systemImage: "circle.hexagongrid.fill")
+                        .font(.subheadline.weight(.semibold))
+                    Spacer(minLength: 8)
+                    Text(networkName(info.network))
+                        .font(.caption.weight(.medium))
+                        .foregroundStyle(palette.secondary)
+                }
 
-            Button {
-                Task { await revealRecoveryPhrase() }
-            } label: {
-                Label(String(localized: "monero.wallet.showRecovery", defaultValue: "Show recovery phrase"), systemImage: "key.horizontal")
-            }
-            .buttonStyle(.bordered)
-            .disabled(isBusy || recoveryPhrase != nil)
+                if let walletSnapshot {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(String(localized: "monero.balance.total", defaultValue: "Total balance"))
+                            .font(.caption)
+                            .foregroundStyle(palette.secondary)
+                        Text("\(formattedXMR(walletSnapshot.balance)) XMR")
+                            .font(.system(.title2, design: .rounded).weight(.semibold))
+                            .monospacedDigit()
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.75)
+                            .accessibilityIdentifier("monero.wallet.balance")
+                    }
 
-            Button {
-                showingRestore = true
-                restoreSeed = ""
-                restoreHeight = "0"
-                selectedNetwork = WalletNetwork(rawValue: networkRawValue(info.network)) ?? .mainnet
-            } label: {
-                Label(String(localized: "monero.wallet.replace", defaultValue: "Restore another wallet"), systemImage: "arrow.2.squarepath")
-            }
-            .buttonStyle(.bordered)
-            .disabled(isBusy)
+                    HStack(spacing: 8) {
+                        Text(String(localized: "monero.balance.unlocked", defaultValue: "Unlocked"))
+                            .foregroundStyle(palette.secondary)
+                        Text("\(formattedXMR(walletSnapshot.unlockedBalance)) XMR")
+                            .fontWeight(.medium)
+                            .monospacedDigit()
+                            .accessibilityIdentifier("monero.wallet.unlockedBalance")
+                    }
+                    .font(.caption)
+                } else {
+                    Text(String(
+                        localized: isSyncing ? "monero.balance.loading" : "monero.balance.syncRequired",
+                        defaultValue: isSyncing ? "Loading wallet balance…" : "Sync to load balance"
+                    ))
+                        .font(.subheadline)
+                        .foregroundStyle(palette.secondary)
+                }
 
-            Button(role: .destructive) {
-                showDeleteConfirmation = true
-            } label: {
-                Label(String(localized: "monero.wallet.delete", defaultValue: "Delete wallet"), systemImage: "trash")
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(String(localized: "monero.wallet.address.label", defaultValue: "Wallet address"))
+                        .font(.caption)
+                        .foregroundStyle(palette.secondary)
+                    Text(info.address)
+                        .font(.system(.caption, design: .monospaced))
+                        .textSelection(.enabled)
+                        .lineLimit(2)
+                        .truncationMode(.middle)
+                        .accessibilityIdentifier("monero.wallet.address")
+                }
+
+                HStack(spacing: 10) {
+                    Button {
+                        UIPasteboard.general.string = info.address
+                    } label: {
+                        Label(String(localized: "monero.wallet.copyAddress", defaultValue: "Copy address"), systemImage: "doc.on.doc")
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(isBusy)
+
+                    Menu {
+                        Button {
+                            Task { await revealRecoveryPhrase() }
+                        } label: {
+                            Label(String(localized: "monero.wallet.showRecovery", defaultValue: "Show recovery phrase"), systemImage: "key.horizontal")
+                        }
+                        .disabled(isBusy || recoveryPhrase != nil)
+
+                        Button {
+                            showingRestore = true
+                            restoreSeed = ""
+                            restoreHeight = "0"
+                            selectedNetwork = WalletNetwork(rawValue: networkRawValue(info.network)) ?? .mainnet
+                        } label: {
+                            Label(String(localized: "monero.wallet.replace", defaultValue: "Restore another wallet"), systemImage: "arrow.2.squarepath")
+                        }
+                        .disabled(isBusy)
+
+                        Button(role: .destructive) {
+                            showDeleteConfirmation = true
+                        } label: {
+                            Label(String(localized: "monero.wallet.delete", defaultValue: "Delete wallet"), systemImage: "trash")
+                        }
+                        .disabled(isBusy)
+                    } label: {
+                        Label(String(localized: "monero.wallet.more", defaultValue: "More"), systemImage: "ellipsis")
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.bordered)
+                    .accessibilityLabel(String(localized: "monero.wallet.more", defaultValue: "Wallet options"))
+                }
+
+                LabeledContent(
+                    String(localized: "monero.wallet.restoreHeight", defaultValue: "Restore height"),
+                    value: info.restoreHeight.formatted()
+                )
+                .font(.caption2)
+                .foregroundStyle(palette.secondary)
+                .accessibilityIdentifier("monero.wallet.restoreHeight")
             }
-            .buttonStyle(.bordered)
-            .disabled(isBusy)
         }
-        .padding(16)
-        .background(palette.secondary.opacity(0.12), in: RoundedRectangle(cornerRadius: 16))
     }
 
     private func recoveryCard(_ phrase: String) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Label(String(localized: "monero.wallet.backup.title", defaultValue: "Recovery phrase"), systemImage: "exclamationmark.triangle.fill")
-                .font(.headline)
-                .foregroundStyle(.orange)
-            Text(String(localized: "monero.wallet.backup.warning", defaultValue: "Anyone with these words can spend your Monero. Write them down and keep them private."))
-                .font(.footnote)
-            Text(phrase)
-                .font(.system(.body, design: .monospaced))
-                .textSelection(.enabled)
-                .accessibilityIdentifier("monero.wallet.recoveryPhrase")
+        ThemedCard {
+            VStack(alignment: .leading, spacing: 10) {
+                Label(String(localized: "monero.wallet.backup.title", defaultValue: "Recovery phrase"), systemImage: "exclamationmark.triangle.fill")
+                    .font(.headline)
+                    .foregroundStyle(.orange)
+                Text(String(localized: "monero.wallet.backup.warning", defaultValue: "Anyone with these words can spend your Monero. Write them down and keep them private."))
+                    .font(.footnote)
+                Text(phrase)
+                    .font(.system(.body, design: .monospaced))
+                    .textSelection(.enabled)
+                    .accessibilityIdentifier("monero.wallet.recoveryPhrase")
+            }
         }
-        .padding(16)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.orange.opacity(0.12), in: RoundedRectangle(cornerRadius: 16))
     }
 
     private var syncCard: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Label(String(localized: "monero.sync.title", defaultValue: "Wallet sync"), systemImage: "arrow.triangle.2.circlepath")
-                .font(.headline)
-            TextField(
-                String(localized: "monero.sync.daemon", defaultValue: "HTTPS daemon URL"),
-                text: $daemonAddress
-            )
-            .keyboardType(.URL)
-            .textInputAutocapitalization(.never)
-            .autocorrectionDisabled()
-            .textFieldStyle(.roundedBorder)
-            Text(String(localized: "monero.sync.privacy", defaultValue: "Use an HTTPS daemon. Sync follows Bitchat’s network and Tor settings."))
-                .font(.footnote)
-                .foregroundStyle(palette.secondary)
-            Button {
-                Task { await synchronizeWallet() }
-            } label: {
-                if isBusy {
-                    ProgressView().frame(maxWidth: .infinity)
-                } else {
-                    Label(String(localized: "monero.sync.action", defaultValue: "Sync wallet"), systemImage: "arrow.clockwise")
-                        .frame(maxWidth: .infinity)
+        ThemedCard {
+            VStack(alignment: .leading, spacing: 12) {
+                HStack {
+                    Label(String(localized: "monero.sync.title", defaultValue: "Network sync"), systemImage: "arrow.triangle.2.circlepath")
+                        .font(.headline)
+                    Spacer()
+                    if let walletSnapshot {
+                        Label(syncStatusTitle(for: walletSnapshot), systemImage: syncStatusSymbol(for: walletSnapshot))
+                            .font(.caption.weight(.medium))
+                            .foregroundStyle(syncStatusColor(for: walletSnapshot))
+                            .accessibilityIdentifier("monero.sync.status")
+                    } else if isSyncing {
+                        Label(String(localized: "monero.sync.status.inProgress", defaultValue: "Syncing"), systemImage: "arrow.triangle.2.circlepath")
+                            .font(.caption.weight(.medium))
+                            .foregroundStyle(palette.secondary)
+                    }
                 }
-            }
-            .buttonStyle(.borderedProminent)
-            .disabled(isBusy || daemonAddress.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
 
-            if isSyncing {
-                if let syncProgress {
-                    Text(String(
-                        format: String(localized: "monero.sync.progress", defaultValue: "Scanning block %llu of %llu"),
-                        syncProgress.walletHeight,
-                        syncProgress.daemonHeight
-                    ))
-                    .font(.caption.monospacedDigit())
+                TextField(
+                    String(localized: "monero.sync.daemon", defaultValue: "HTTPS daemon URL"),
+                    text: $daemonAddress
+                )
+                .keyboardType(.URL)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+                .textFieldStyle(.roundedBorder)
+
+                Text(String(localized: "monero.sync.privacy", defaultValue: "HTTPS daemon. Uses Bitchat’s network and privacy settings."))
+                    .font(.caption)
                     .foregroundStyle(palette.secondary)
-                    .accessibilityIdentifier("monero.sync.progress")
-                } else {
-                    Label(String(localized: "monero.sync.connecting", defaultValue: "Connecting to daemon…"), systemImage: "point.3.connected.trianglepath.dotted")
-                        .font(.caption)
-                        .foregroundStyle(palette.secondary)
-                        .accessibilityIdentifier("monero.sync.progress")
+
+                HStack(spacing: 10) {
+                    Button {
+                        Task { await synchronizeWallet() }
+                    } label: {
+                        Group {
+                            if isBusy {
+                                HStack(spacing: 8) {
+                                    ProgressView().controlSize(.small)
+                                    Text(String(localized: "monero.sync.inProgress", defaultValue: "Syncing…"))
+                                }
+                            } else {
+                                Label(String(localized: "monero.sync.action.short", defaultValue: "Sync"), systemImage: "arrow.clockwise")
+                            }
+                        }
+                        .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(isBusy || daemonAddress.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+
+                    Button {
+                        showRescanConfirmation = true
+                    } label: {
+                        Label(String(localized: "monero.rescan.action.short", defaultValue: "Rescan"), systemImage: "arrow.counterclockwise")
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.bordered)
+                    .disabled(isBusy || daemonAddress.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    .accessibilityHint(String(localized: "monero.rescan.accessibilityHint", defaultValue: "Scans again from the wallet restore height."))
                 }
-            }
 
-            Button {
-                showRescanConfirmation = true
-            } label: {
-                Label(String(localized: "monero.rescan.action", defaultValue: "Rescan from restore height"), systemImage: "arrow.counterclockwise")
-                    .frame(maxWidth: .infinity)
-            }
-            .buttonStyle(.bordered)
-            .disabled(isBusy || daemonAddress.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                if isSyncing {
+                    if let syncProgress {
+                        HStack(spacing: 8) {
+                            ProgressView()
+                                .controlSize(.small)
+                            Text(String(
+                                format: String(localized: "monero.sync.progress", defaultValue: "Scanning block %llu of %llu"),
+                                syncProgress.walletHeight,
+                                syncProgress.daemonHeight
+                            ))
+                            .font(.caption.monospacedDigit())
+                            .foregroundStyle(palette.secondary)
+                            .accessibilityIdentifier("monero.sync.progress")
+                        }
+                    } else {
+                        Label(String(localized: "monero.sync.connecting", defaultValue: "Connecting to daemon…"), systemImage: "point.3.connected.trianglepath.dotted")
+                            .font(.caption)
+                            .foregroundStyle(palette.secondary)
+                            .accessibilityIdentifier("monero.sync.progress")
+                    }
+                }
 
-            if let walletSnapshot {
-                Divider()
-                balanceRow(String(localized: "monero.balance.total", defaultValue: "Balance"), amount: walletSnapshot.balance)
-                balanceRow(String(localized: "monero.balance.unlocked", defaultValue: "Unlocked"), amount: walletSnapshot.unlockedBalance)
-                Label(syncStatusTitle(for: walletSnapshot), systemImage: syncStatusSymbol(for: walletSnapshot))
-                .font(.caption)
-                .foregroundStyle(syncStatusColor(for: walletSnapshot))
-                .accessibilityIdentifier("monero.sync.status")
-                Text(String(
-                    format: String(localized: "monero.sync.height", defaultValue: "Wallet height: %llu / daemon height: %llu"),
-                    walletSnapshot.walletHeight,
-                    walletSnapshot.daemonHeight
-                ))
-                .font(.caption)
-                .foregroundStyle(palette.secondary)
+                if let walletSnapshot {
+                    HStack(spacing: 8) {
+                        Text(String(localized: "monero.sync.walletHeight", defaultValue: "Wallet"))
+                        Text(walletSnapshot.walletHeight.formatted())
+                            .monospacedDigit()
+                        Text("·")
+                        Text(String(localized: "monero.sync.daemonHeight", defaultValue: "Daemon"))
+                        Text(walletSnapshot.daemonHeight.formatted())
+                            .monospacedDigit()
+                    }
+                    .font(.caption2)
+                    .foregroundStyle(palette.secondary)
+                }
             }
         }
-        .padding(16)
-        .background(palette.secondary.opacity(0.12), in: RoundedRectangle(cornerRadius: 16))
     }
 
     private var sendCard: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Label(String(localized: "monero.send.title", defaultValue: "Send XMR"), systemImage: "arrow.up.right.circle")
-                .font(.headline)
-            TextField(String(localized: "monero.send.destination", defaultValue: "Recipient Monero address"), text: $destinationInput)
-                .font(.system(.footnote, design: .monospaced))
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
-                .textFieldStyle(.roundedBorder)
-            TextField(String(localized: "monero.send.amount", defaultValue: "Amount in XMR"), text: $amountInput)
-                .keyboardType(.decimalPad)
-                .textFieldStyle(.roundedBorder)
-            Text(String(localized: "monero.send.warning", defaultValue: "Check the recipient address carefully. Monero transfers cannot be reversed."))
-                .font(.footnote)
-                .foregroundStyle(palette.secondary)
-            Button {
-                Task { await requestTransferQuote() }
-            } label: {
-                Label(String(localized: "monero.send.review", defaultValue: "Review transfer"), systemImage: "checkmark.shield")
-                    .frame(maxWidth: .infinity)
-            }
-            .buttonStyle(.borderedProminent)
-            .disabled(isBusy || daemonAddress.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-
-            if let transferStatus {
-                Text(transferStatus)
+        ThemedCard {
+            VStack(alignment: .leading, spacing: 12) {
+                Label(String(localized: "monero.send.title", defaultValue: "Send XMR"), systemImage: "arrow.up.right.circle")
+                    .font(.headline)
+                TextField(String(localized: "monero.send.destination", defaultValue: "Recipient Monero address"), text: $destinationInput)
+                    .font(.system(.footnote, design: .monospaced))
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .textFieldStyle(.roundedBorder)
+                TextField(String(localized: "monero.send.amount", defaultValue: "Amount in XMR"), text: $amountInput)
+                    .keyboardType(.decimalPad)
+                    .textFieldStyle(.roundedBorder)
+                Text(String(localized: "monero.send.warning", defaultValue: "Check the recipient address carefully. Monero transfers cannot be reversed."))
                     .font(.footnote)
-                    .textSelection(.enabled)
-                    .accessibilityIdentifier("monero.send.status")
+                    .foregroundStyle(palette.secondary)
+                Button {
+                    Task { await requestTransferQuote() }
+                } label: {
+                    Label(String(localized: "monero.send.review", defaultValue: "Review transfer"), systemImage: "checkmark.shield")
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.borderedProminent)
+                .disabled(isBusy || daemonAddress.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+
+                if let transferStatus {
+                    Text(transferStatus)
+                        .font(.footnote)
+                        .textSelection(.enabled)
+                        .accessibilityIdentifier("monero.send.status")
+                }
             }
         }
-        .padding(16)
-        .background(palette.secondary.opacity(0.12), in: RoundedRectangle(cornerRadius: 16))
     }
 
     private var importSignedTransactionCard: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Label(String(localized: "monero.import.title", defaultValue: "Import signed transaction"), systemImage: "square.and.arrow.down")
-                .font(.headline)
-            Text(String(localized: "monero.import.description", defaultValue: "Paste a Base64 signed transaction. It will only be broadcast after you review and confirm."))
-                .font(.footnote)
-                .foregroundStyle(palette.secondary)
-            TextField(String(localized: "monero.import.placeholder", defaultValue: "Base64 signed transaction"), text: $signedTransactionInput, axis: .vertical)
-                .font(.system(.footnote, design: .monospaced))
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
-                .textFieldStyle(.roundedBorder)
-                .lineLimit(3...8)
-                .accessibilityIdentifier("monero.import.signedTransaction")
-            Button {
-                reviewSignedTransaction()
-            } label: {
-                Label(String(localized: "monero.import.review", defaultValue: "Review and broadcast"), systemImage: "checkmark.shield")
-                    .frame(maxWidth: .infinity)
+        ThemedCard {
+            VStack(alignment: .leading, spacing: 12) {
+                Label(String(localized: "monero.import.title", defaultValue: "Import signed transaction"), systemImage: "square.and.arrow.down")
+                    .font(.headline)
+                Text(String(localized: "monero.import.description", defaultValue: "Paste a Base64 signed transaction. It will only be broadcast after you review and confirm."))
+                    .font(.footnote)
+                    .foregroundStyle(palette.secondary)
+                TextField(String(localized: "monero.import.placeholder", defaultValue: "Base64 signed transaction"), text: $signedTransactionInput, axis: .vertical)
+                    .font(.system(.footnote, design: .monospaced))
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .textFieldStyle(.roundedBorder)
+                    .lineLimit(3...8)
+                    .accessibilityIdentifier("monero.import.signedTransaction")
+                Button {
+                    reviewSignedTransaction()
+                } label: {
+                    Label(String(localized: "monero.import.review", defaultValue: "Review and broadcast"), systemImage: "checkmark.shield")
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.bordered)
+                .disabled(isBusy || signedTransactionInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                .accessibilityIdentifier("monero.import.review")
             }
-            .buttonStyle(.bordered)
-            .disabled(isBusy || signedTransactionInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-            .accessibilityIdentifier("monero.import.review")
-        }
-        .padding(16)
-        .background(palette.secondary.opacity(0.12), in: RoundedRectangle(cornerRadius: 16))
-    }
-
-    private func balanceRow(_ title: String, amount: UInt64) -> some View {
-        HStack {
-            Text(title)
-            Spacer()
-            Text("\(formattedXMR(amount)) XMR")
-                .font(.system(.body, design: .monospaced).weight(.semibold))
-                .accessibilityIdentifier(title == String(localized: "monero.balance.total", defaultValue: "Balance") ? "monero.wallet.balance" : "monero.wallet.unlockedBalance")
         }
     }
 
     private func transactionHistoryCard(_ snapshot: BitMonero.WalletSnapshot) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Label(String(localized: "monero.history.title", defaultValue: "Transactions"), systemImage: "list.bullet.rectangle")
-                .font(.headline)
+        ThemedCard {
+            VStack(alignment: .leading, spacing: 12) {
+                Label(String(localized: "monero.history.title", defaultValue: "Transactions"), systemImage: "list.bullet.rectangle")
+                    .font(.headline)
 
-            if snapshot.transactions.isEmpty {
-                Text(String(localized: "monero.history.empty", defaultValue: "No transactions found."))
-                    .font(.footnote)
-                    .foregroundStyle(palette.secondary)
-            } else {
-                ForEach(Array(snapshot.transactions.enumerated()), id: \.element.id) { index, transaction in
-                    transactionRow(transaction)
-                    if index < snapshot.transactions.count - 1 {
-                        Divider()
+                if snapshot.transactions.isEmpty {
+                    Text(String(localized: "monero.history.empty", defaultValue: "No transactions found."))
+                        .font(.footnote)
+                        .foregroundStyle(palette.secondary)
+                } else {
+                    ForEach(Array(snapshot.transactions.enumerated()), id: \.element.id) { index, transaction in
+                        transactionRow(transaction)
+                        if index < snapshot.transactions.count - 1 {
+                            Divider()
+                        }
                     }
                 }
-            }
 
-            if snapshot.transactionsTruncated {
-                Text(String(localized: "monero.history.truncated", defaultValue: "Showing the most recent 100 transactions."))
-                    .font(.caption)
-                    .foregroundStyle(palette.secondary)
+                if snapshot.transactionsTruncated {
+                    Text(String(localized: "monero.history.truncated", defaultValue: "Showing the most recent 100 transactions."))
+                        .font(.caption)
+                        .foregroundStyle(palette.secondary)
+                }
             }
         }
-        .padding(16)
-        .background(palette.secondary.opacity(0.12), in: RoundedRectangle(cornerRadius: 16))
     }
 
     private func transactionRow(_ transaction: BitMonero.TransactionSnapshot) -> some View {
