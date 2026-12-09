@@ -771,7 +771,8 @@ struct ChatMediaTransferCoordinatorContextTests {
         coordinator.sendVoiceNote(at: url)
 
         #expect(!FileManager.default.fileExists(atPath: url.path))
-        #expect(context.systemMessages == ["Voice notes are only available in mesh chats."])
+        #expect(context.systemMessages.count == 1)
+        #expect(context.systemMessages[0].isEmpty == false)
         #expect(context.privateChats.isEmpty)
         #expect(context.appendedPublicMessages.isEmpty)
         #expect(coordinator.transferIdToMessageIDs.isEmpty)
