@@ -35,6 +35,47 @@ Monero::WalletManager &wallet_manager() {
     return *manager;
 }
 
+class WalletSyncProgressListener final : public Monero::WalletListener {
+public:
+    WalletSyncProgressListener(bitmonero_wallet_sync_progress_callback callback, void *context)
+        : callback_(callback), context_(context) {}
+
+    void moneySpent(const std::string &, uint64_t) override {}
+    void moneyReceived(const std::string &, uint64_t) override {}
+    void unconfirmedMoneyReceived(const std::string &, uint64_t) override {}
+    void newBlock(uint64_t height) override { report(height, daemon_height_); }
+    void updated() override {}
+    void refreshed() override {}
+
+    void reportCurrent(const Monero::Wallet &wallet) {
+        updateDaemonHeight(wallet);
+        report(wallet.blockChainHeight(), daemon_height_);
+    }
+
+    void reportScanStart(uint64_t height, const Monero::Wallet &wallet) {
+        updateDaemonHeight(wallet);
+        report(height, daemon_height_);
+    }
+
+    void report(uint64_t wallet_height, uint64_t daemon_height) const {
+        if (callback_ != nullptr) {
+            callback_(wallet_height, daemon_height, context_);
+        }
+    }
+
+private:
+    void updateDaemonHeight(const Monero::Wallet &wallet) {
+        daemon_height_ = wallet.daemonBlockChainHeight();
+        if (daemon_height_ == 0) {
+            daemon_height_ = wallet.estimateBlockChainHeight();
+        }
+    }
+
+    bitmonero_wallet_sync_progress_callback callback_;
+    void *context_;
+    uint64_t daemon_height_ = 0;
+};
+
 bool valid_wallet_arguments(const char *path, const char *password, uint8_t network) {
     return path != nullptr && *path != '\0' && password != nullptr &&
            *password != '\0' && network <= BITMONERO_STAGENET;
@@ -144,20 +185,24 @@ bool bitmonero_wallet_sync(const char *path, const char *password, uint8_t netwo
                            const char *daemon_address, const char *proxy_address,
                            bitmonero_wallet_snapshot *snapshot,
                            bitmonero_wallet_transaction *transactions,
-                           size_t transaction_capacity, size_t *transaction_count) {
+                           size_t transaction_capacity, size_t *transaction_count,
+                           bitmonero_wallet_sync_progress_callback progress_callback,
+                           void *progress_context) {
     if (!valid_wallet_arguments(path, password, network) || daemon_address == nullptr ||
         *daemon_address == '\0' || proxy_address == nullptr || snapshot == nullptr ||
         transactions == nullptr || transaction_count == nullptr) {
         return false;
     }
+    WalletSyncProgressListener listener(progress_callback, progress_context);
     return read_wallet([&] {
-        return wallet_manager().openWallet(path, password, static_cast<Monero::NetworkType>(network));
+        return wallet_manager().openWallet(path, password, static_cast<Monero::NetworkType>(network), 1, &listener);
     }, [&](Monero::Wallet &wallet) {
         const std::string daemon(daemon_address);
         const bool tls = daemon.rfind("https://", 0) == 0;
         if (!wallet.init(daemon, 0, "", "", tls, false, proxy_address)) {
             return false;
         }
+        listener.reportCurrent(wallet);
         if (!wallet.refresh()) {
             return false;
         }
@@ -218,19 +263,23 @@ bool bitmonero_wallet_sync(const char *path, const char *password, uint8_t netwo
 
 bool bitmonero_wallet_rescan(const char *path, const char *password, uint8_t network,
                             const char *daemon_address, const char *proxy_address,
-                            uint64_t restore_height) {
+                            uint64_t restore_height,
+                            bitmonero_wallet_sync_progress_callback progress_callback,
+                            void *progress_context) {
     if (!valid_wallet_arguments(path, password, network) || daemon_address == nullptr ||
         *daemon_address == '\0' || proxy_address == nullptr ||
         std::strncmp(daemon_address, "https://", 8) != 0) {
         return false;
     }
+    WalletSyncProgressListener listener(progress_callback, progress_context);
     return read_wallet([&] {
-        return wallet_manager().openWallet(path, password, static_cast<Monero::NetworkType>(network));
+        return wallet_manager().openWallet(path, password, static_cast<Monero::NetworkType>(network), 1, &listener);
     }, [&](Monero::Wallet &wallet) {
         const std::string daemon(daemon_address);
         if (!wallet.init(daemon, 0, "", "", true, false, proxy_address)) {
             return false;
         }
+        listener.reportScanStart(restore_height, wallet);
         wallet.setRefreshFromBlockHeight(restore_height);
         if (!wallet.rescanBlockchain()) {
             return false;

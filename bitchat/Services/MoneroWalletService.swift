@@ -144,24 +144,33 @@ enum MoneroWalletService {
     /// network gate is open. Tor preference is rechecked after bootstrap so a
     /// request never falls back to direct networking when Tor is required.
     @MainActor
-    static func synchronize(daemonAddress: String) async throws -> BitMonero.WalletSnapshot {
+    static func synchronize(
+        daemonAddress: String,
+        progress: (@Sendable (BitMonero.WalletSyncProgress) -> Void)? = nil
+    ) async throws -> BitMonero.WalletSnapshot {
         guard let wallet = shared else { throw BitMonero.WalletError.nativeLibraryUnavailable }
         return try await withAuthorizedSOCKSProxyAddress { proxyAddress in
             try await wallet.synchronize(
                 daemonAddress: daemonAddress,
-                socksProxyAddress: proxyAddress
+                socksProxyAddress: proxyAddress,
+                progress: progress
             )
         }
     }
 
     @MainActor
-    static func rescan(restoreHeight: UInt64, daemonAddress: String) async throws {
+    static func rescan(
+        restoreHeight: UInt64,
+        daemonAddress: String,
+        progress: (@Sendable (BitMonero.WalletSyncProgress) -> Void)? = nil
+    ) async throws {
         guard let wallet = shared else { throw BitMonero.WalletError.nativeLibraryUnavailable }
         try await withAuthorizedSOCKSProxyAddress { proxyAddress in
             try await wallet.rescan(
                 restoreHeight: restoreHeight,
                 daemonAddress: daemonAddress,
-                socksProxyAddress: proxyAddress
+                socksProxyAddress: proxyAddress,
+                progress: progress
             )
         }
     }

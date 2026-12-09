@@ -30,6 +30,7 @@ struct MoneroWalletSheetView: View {
     @State private var errorMessage: String?
     @State private var isBusy = false
     @State private var isSyncing = false
+    @State private var syncProgress: BitMonero.WalletSyncProgress?
     @State private var signedTransactionInput = ""
 
     var onTransferSent: ((BitMonero.TransferReceipt, String, UInt64) -> Void)?
@@ -133,10 +134,15 @@ struct MoneroWalletSheetView: View {
                 await performWalletOperation {
                     walletSnapshot = nil
                     let daemon = daemonAddress.trimmingCharacters(in: .whitespacesAndNewlines)
-                    try await MoneroWalletService.rescan(restoreHeight: scanStartHeight, daemonAddress: daemon)
                     isSyncing = true
                     defer { isSyncing = false }
-                    walletSnapshot = try await MoneroWalletService.synchronize(daemonAddress: daemon)
+                    syncProgress = nil
+                    try await MoneroWalletService.rescan(
+                        restoreHeight: scanStartHeight,
+                        daemonAddress: daemon,
+                        progress: syncProgressReporter
+                    )
+                    walletSnapshot = try await synchronizeWalletSnapshot(daemonAddress: daemon)
                 }
             }
             #endif
@@ -403,6 +409,24 @@ struct MoneroWalletSheetView: View {
             }
             .buttonStyle(.borderedProminent)
             .disabled(isBusy || daemonAddress.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+
+            if isSyncing {
+                if let syncProgress {
+                    Text(String(
+                        format: String(localized: "monero.sync.progress", defaultValue: "Scanning block %llu of %llu"),
+                        syncProgress.walletHeight,
+                        syncProgress.daemonHeight
+                    ))
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(palette.secondary)
+                    .accessibilityIdentifier("monero.sync.progress")
+                } else {
+                    Label(String(localized: "monero.sync.connecting", defaultValue: "Connecting to daemon…"), systemImage: "point.3.connected.trianglepath.dotted")
+                        .font(.caption)
+                        .foregroundStyle(palette.secondary)
+                        .accessibilityIdentifier("monero.sync.progress")
+                }
+            }
 
             Button {
                 showRescanConfirmation = true
@@ -749,7 +773,7 @@ struct MoneroWalletSheetView: View {
         guard !daemon.isEmpty else { return }
         isSyncing = true
         defer { isSyncing = false }
-        walletSnapshot = try await MoneroWalletService.synchronize(daemonAddress: daemon)
+        walletSnapshot = try await synchronizeWalletSnapshot(daemonAddress: daemon)
     }
 
     private func deleteWallet() async {
@@ -772,10 +796,26 @@ struct MoneroWalletSheetView: View {
         await performWalletOperation {
             isSyncing = true
             defer { isSyncing = false }
-            walletSnapshot = try await MoneroWalletService.synchronize(
+            walletSnapshot = try await synchronizeWalletSnapshot(
                 daemonAddress: daemonAddress.trimmingCharacters(in: .whitespacesAndNewlines)
             )
         }
+    }
+
+    private var syncProgressReporter: @Sendable (BitMonero.WalletSyncProgress) -> Void {
+        { progress in
+            Task { @MainActor in
+                self.syncProgress = progress
+            }
+        }
+    }
+
+    private func synchronizeWalletSnapshot(daemonAddress: String) async throws -> BitMonero.WalletSnapshot {
+        syncProgress = nil
+        return try await MoneroWalletService.synchronize(
+            daemonAddress: daemonAddress,
+            progress: syncProgressReporter
+        )
     }
 
     private func rescanWallet() async {
@@ -783,10 +823,15 @@ struct MoneroWalletSheetView: View {
         await performWalletOperation {
             walletSnapshot = nil
             let daemon = daemonAddress.trimmingCharacters(in: .whitespacesAndNewlines)
-            try await MoneroWalletService.rescan(restoreHeight: walletInfo.restoreHeight, daemonAddress: daemon)
             isSyncing = true
             defer { isSyncing = false }
-            walletSnapshot = try await MoneroWalletService.synchronize(daemonAddress: daemon)
+            syncProgress = nil
+            try await MoneroWalletService.rescan(
+                restoreHeight: walletInfo.restoreHeight,
+                daemonAddress: daemon,
+                progress: syncProgressReporter
+            )
+            walletSnapshot = try await synchronizeWalletSnapshot(daemonAddress: daemon)
         }
     }
 
@@ -837,7 +882,7 @@ struct MoneroWalletSheetView: View {
             }
             isSyncing = true
             do {
-                walletSnapshot = try await MoneroWalletService.synchronize(
+                walletSnapshot = try await synchronizeWalletSnapshot(
                     daemonAddress: daemonAddress.trimmingCharacters(in: .whitespacesAndNewlines)
                 )
             } catch {

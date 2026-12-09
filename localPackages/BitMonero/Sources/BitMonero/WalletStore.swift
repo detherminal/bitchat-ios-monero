@@ -6,6 +6,27 @@ import Security
 import BitMoneroNative
 #endif
 
+#if canImport(BitMoneroNative)
+private final class WalletSyncProgressContext: @unchecked Sendable {
+    let report: @Sendable (BitMonero.WalletSyncProgress) -> Void
+
+    init(report: @escaping @Sendable (BitMonero.WalletSyncProgress) -> Void) {
+        self.report = report
+    }
+}
+
+private func receiveWalletSyncProgress(
+    _ walletHeight: UInt64,
+    _ daemonHeight: UInt64,
+    _ context: UnsafeMutableRawPointer?
+) {
+    guard let context else { return }
+    Unmanaged<WalletSyncProgressContext>.fromOpaque(context).takeUnretainedValue().report(
+        BitMonero.WalletSyncProgress(walletHeight: walletHeight, daemonHeight: daemonHeight)
+    )
+}
+#endif
+
 public extension BitMonero {
     struct WalletInfo: Equatable, Sendable {
         public let address: String
@@ -62,6 +83,17 @@ public extension BitMonero {
             return transactions.first {
                 $0.isIncoming && !$0.isFailed && $0.id.lowercased() == canonicalID
             }
+        }
+    }
+
+    /// Current wallet and daemon heights reported while a sync or rescan runs.
+    struct WalletSyncProgress: Equatable, Sendable {
+        public let walletHeight: UInt64
+        public let daemonHeight: UInt64
+
+        public init(walletHeight: UInt64, daemonHeight: UInt64) {
+            self.walletHeight = walletHeight
+            self.daemonHeight = daemonHeight
         }
     }
 
@@ -225,22 +257,33 @@ public extension BitMonero {
 
         /// Synchronizes through the explicitly supplied HTTPS daemon. A SOCKS5
         /// endpoint routes the connection through the app's ready Tor client.
-        public func synchronize(daemonAddress: String, socksProxyAddress: String? = nil) async throws -> WalletSnapshot {
+        public func synchronize(
+            daemonAddress: String,
+            socksProxyAddress: String? = nil,
+            progress: (@Sendable (WalletSyncProgress) -> Void)? = nil
+        ) async throws -> WalletSnapshot {
             guard let normalizedDaemonAddress = Self.normalizedSecureDaemonAddress(daemonAddress) else {
                 throw WalletError.invalidDaemonAddress
             }
             if let socksProxyAddress, !Self.isValidSOCKS5Address(socksProxyAddress) {
                 throw WalletError.invalidDaemonAddress
             }
+            #if canImport(BitMoneroNative)
+            let progressContext = progress.map(WalletSyncProgressContext.init(report:))
+            #endif
             return try await perform {
                 try self.readExistingWallet { path, password, network in
                     #if canImport(BitMoneroNative)
                     let pendingRestoreState = try self.pendingRestoreSyncState()
                     if let pendingRestoreState, case .rescan(let restoreHeight) = pendingRestoreState {
+                        let progressCallback: bitmonero_wallet_sync_progress_callback? =
+                            progressContext == nil ? nil : receiveWalletSyncProgress
+                        let progressPointer = progressContext.map { Unmanaged.passUnretained($0).toOpaque() }
                         let rescanSucceeded = normalizedDaemonAddress.withCString { daemon in
                             (socksProxyAddress ?? "").withCString { proxy in
                                 bitmonero_wallet_rescan(
-                                    path, password, network.rawValue, daemon, proxy, restoreHeight
+                                    path, password, network.rawValue, daemon, proxy, restoreHeight,
+                                    progressCallback, progressPointer
                                 )
                             }
                         }
@@ -250,12 +293,16 @@ public extension BitMonero {
                     var snapshot = bitmonero_wallet_snapshot()
                     var transactions = [bitmonero_wallet_transaction](repeating: bitmonero_wallet_transaction(), count: 100)
                     var transactionCount = 0
+                    let progressCallback: bitmonero_wallet_sync_progress_callback? =
+                        progressContext == nil ? nil : receiveWalletSyncProgress
+                    let progressPointer = progressContext.map { Unmanaged.passUnretained($0).toOpaque() }
                     let success = transactions.withUnsafeMutableBufferPointer { buffer in
                         normalizedDaemonAddress.withCString { daemon in
                             (socksProxyAddress ?? "").withCString { proxy in
                                 bitmonero_wallet_sync(
                                     path, password, network.rawValue, daemon, proxy, &snapshot,
-                                    buffer.baseAddress!, buffer.count, &transactionCount
+                                    buffer.baseAddress!, buffer.count, &transactionCount,
+                                    progressCallback, progressPointer
                                 )
                             }
                         }
@@ -301,7 +348,8 @@ public extension BitMonero {
         public func rescan(
             restoreHeight: UInt64,
             daemonAddress: String,
-            socksProxyAddress: String? = nil
+            socksProxyAddress: String? = nil,
+            progress: (@Sendable (WalletSyncProgress) -> Void)? = nil
         ) async throws {
             guard let normalizedDaemonAddress = Self.normalizedSecureDaemonAddress(daemonAddress) else {
                 throw WalletError.invalidDaemonAddress
@@ -309,12 +357,21 @@ public extension BitMonero {
             if let socksProxyAddress, !Self.isValidSOCKS5Address(socksProxyAddress) {
                 throw WalletError.invalidDaemonAddress
             }
+            #if canImport(BitMoneroNative)
+            let progressContext = progress.map(WalletSyncProgressContext.init(report:))
+            #endif
             try await perform {
                 try self.readExistingWallet { path, password, network in
                     #if canImport(BitMoneroNative)
+                    let progressCallback: bitmonero_wallet_sync_progress_callback? =
+                        progressContext == nil ? nil : receiveWalletSyncProgress
+                    let progressPointer = progressContext.map { Unmanaged.passUnretained($0).toOpaque() }
                     let success = normalizedDaemonAddress.withCString { daemon in
                         (socksProxyAddress ?? "").withCString { proxy in
-                            bitmonero_wallet_rescan(path, password, network.rawValue, daemon, proxy, restoreHeight)
+                            bitmonero_wallet_rescan(
+                                path, password, network.rawValue, daemon, proxy, restoreHeight,
+                                progressCallback, progressPointer
+                            )
                         }
                     }
                     guard success else { throw WalletError.walletOperationFailed }
