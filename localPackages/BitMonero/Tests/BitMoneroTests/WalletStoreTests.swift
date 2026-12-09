@@ -1,10 +1,23 @@
-import BitMonero
+@testable import BitMonero
 import Foundation
 import os
 import Testing
 
 struct WalletStoreTests {
     private typealias WalletError = BitMonero.WalletError
+
+    @Test func restoreHeightSurvivesWalletReopenMetadataRead() throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("BitMoneroRestoreHeight-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+
+        let walletPath = directory.appendingPathComponent("wallet").path
+        try BitMonero.WalletStore.writeRestoreHeight(3_781_233, in: directory)
+
+        #expect(BitMonero.WalletStore.restoreHeight(forWalletPath: walletPath, fallback: 0) == 3_781_233)
+        #expect(BitMonero.WalletStore.restoreHeight(forWalletPath: walletPath, fallback: 42) == 3_781_233)
+    }
 
     @Test func networkRouteFailsClosedUntilTheConfiguredPathIsAvailable() throws {
         #expect(throws: WalletError.networkUnavailable) {

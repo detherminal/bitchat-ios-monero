@@ -363,6 +363,8 @@ public extension BitMonero {
             try await perform {
                 try self.readExistingWallet { path, password, network in
                     #if canImport(BitMoneroNative)
+                    try Self.writeRestoreHeight(restoreHeight, in: self.active)
+                    try Self.writePendingRestoreScan(restoreHeight, in: self.active)
                     let progressCallback: bitmonero_wallet_sync_progress_callback? =
                         progressContext == nil ? nil : receiveWalletSyncProgress
                     let progressPointer = progressContext.map { Unmanaged.passUnretained($0).toOpaque() }
@@ -664,9 +666,14 @@ public extension BitMonero {
                 options.insert(.completeFileProtection)
                 #endif
                 try Data([network.rawValue]).write(to: staging.appendingPathComponent("network"), options: options)
+                let restoreHeightToPersist: UInt64
                 if case .restore(_, let restoreHeight) = operation {
                     try Self.writePendingRestoreScan(restoreHeight, in: staging)
+                    restoreHeightToPersist = restoreHeight
+                } else {
+                    restoreHeightToPersist = 0
                 }
+                try Self.writeRestoreHeight(restoreHeightToPersist, in: staging)
                 // Publish the wallet and its network together after the credential is durable.
                 try FileManager.default.moveItem(at: staging, to: active)
                 return info
@@ -693,6 +700,7 @@ public extension BitMonero {
                 #endif
                 try Data([network.rawValue]).write(to: staging.appendingPathComponent("network"), options: options)
                 try Self.writePendingRestoreScan(restoreHeight, in: staging)
+                try Self.writeRestoreHeight(restoreHeight, in: staging)
                 try FileManager.default.moveItem(at: active, to: previous)
                 do {
                     try FileManager.default.moveItem(at: staging, to: active)
@@ -737,6 +745,25 @@ public extension BitMonero {
 
         private static func writePendingRestoreScan(_ height: UInt64, in directory: URL) throws {
             try writeRestoreSyncState("rescan:\(height)", in: directory)
+        }
+
+        static func writeRestoreHeight(_ height: UInt64, in directory: URL) throws {
+            var options: Data.WritingOptions = [.atomic]
+            #if os(iOS)
+            options.insert(.completeFileProtection)
+            #endif
+            try Data(String(height).utf8).write(to: directory.appendingPathComponent("restore-height"), options: options)
+        }
+
+        static func restoreHeight(forWalletPath path: String, fallback: UInt64) -> UInt64 {
+            let metadataURL = URL(fileURLWithPath: path)
+                .deletingLastPathComponent()
+                .appendingPathComponent("restore-height")
+            guard let data = try? Data(contentsOf: metadataURL),
+                  let value = String(data: data, encoding: .utf8).flatMap(UInt64.init) else {
+                return fallback
+            }
+            return value
         }
 
         private static func writeRestoreSyncState(_ state: String, in directory: URL) throws {
@@ -852,7 +879,11 @@ public extension BitMonero {
             let address = withUnsafeBytes(of: info.address) {
                 String(decoding: $0.prefix(while: { $0 != 0 }), as: UTF8.self)
             }
-            return WalletInfo(address: address, network: network, restoreHeight: info.restore_height)
+            return WalletInfo(
+                address: address,
+                network: network,
+                restoreHeight: Self.restoreHeight(forWalletPath: path, fallback: info.restore_height)
+            )
             #else
             throw WalletError.nativeLibraryUnavailable
             #endif
