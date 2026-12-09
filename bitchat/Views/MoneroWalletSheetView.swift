@@ -254,6 +254,13 @@ struct MoneroWalletSheetView: View {
                 .font(.system(.footnote, design: .monospaced))
                 .textSelection(.enabled)
                 .accessibilityIdentifier("monero.wallet.address")
+            LabeledContent(
+                String(localized: "monero.wallet.restoreHeight", defaultValue: "Restore height"),
+                value: String(info.restoreHeight)
+            )
+            .font(.caption)
+            .foregroundStyle(palette.secondary)
+            .accessibilityIdentifier("monero.wallet.restoreHeight")
             Button {
                 UIPasteboard.general.string = info.address
             } label: {
