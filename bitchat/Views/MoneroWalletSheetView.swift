@@ -16,6 +16,7 @@ struct MoneroWalletSheetView: View {
     @State private var showRescanConfirmation = false
     @State private var recoveryPhrase: String?
     @State private var walletSnapshot: BitMonero.WalletSnapshot?
+    @State private var selectedTransaction: BitMonero.TransactionSnapshot?
     @State private var transferQuote: BitMonero.TransferQuote?
     @State private var reviewedDestination: String?
     @State private var reviewedAmount: UInt64?
@@ -97,6 +98,11 @@ struct MoneroWalletSheetView: View {
         .themedSheetBackground()
         .foregroundColor(palette.primary)
         .task { await loadExistingWallet() }
+        .sheet(item: $selectedTransaction) { transaction in
+            transactionDetailsSheet(transaction)
+                .presentationDetents([.medium, .large])
+                .presentationDragIndicator(.visible)
+        }
         .confirmationDialog(
             String(localized: "monero.send.confirm.title", defaultValue: "Review Monero transfer"),
             isPresented: $showTransferConfirmation,
@@ -469,6 +475,15 @@ struct MoneroWalletSheetView: View {
             .foregroundStyle(palette.secondary)
             .accessibilityLabel(String(localized: "monero.history.copyTxID", defaultValue: "Copy transaction ID"))
 
+            Button {
+                selectedTransaction = transaction
+            } label: {
+                Label(String(localized: "monero.history.details", defaultValue: "Transaction details"), systemImage: "chevron.right")
+                    .font(.caption)
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(palette.secondary)
+
             if !transaction.isIncoming, transaction.fee > 0 {
                 Text(String(
                     format: String(localized: "monero.history.fee", defaultValue: "Fee: %@ XMR"),
@@ -506,6 +521,49 @@ struct MoneroWalletSheetView: View {
         } catch {
             errorMessage = error.localizedDescription
         }
+    }
+
+    private func transactionDetailsSheet(_ transaction: BitMonero.TransactionSnapshot) -> some View {
+        NavigationStack {
+            List {
+                detailValue(String(localized: "monero.history.status", defaultValue: "Status"), transactionStatus(transaction))
+                detailValue(
+                    String(localized: "monero.history.direction", defaultValue: "Direction"),
+                    transaction.isIncoming
+                        ? String(localized: "monero.history.received", defaultValue: "Received")
+                        : String(localized: "monero.history.sent", defaultValue: "Sent")
+                )
+                detailValue(String(localized: "monero.history.amount", defaultValue: "Amount"), "\(formattedXMR(transaction.amount)) XMR")
+                detailValue(String(localized: "monero.history.feeLabel", defaultValue: "Fee"), "\(formattedXMR(transaction.fee)) XMR")
+                detailValue(String(localized: "monero.history.blockHeight", defaultValue: "Block height"), String(transaction.blockHeight))
+                detailValue(String(localized: "monero.history.confirmationsLabel", defaultValue: "Confirmations"), String(transaction.confirmations))
+                detailValue(
+                    String(localized: "monero.history.timestamp", defaultValue: "Timestamp"),
+                    Date(timeIntervalSince1970: TimeInterval(transaction.timestamp)).formatted(date: .abbreviated, time: .shortened)
+                )
+                Section(String(localized: "monero.history.txID", defaultValue: "Transaction ID")) {
+                    Text(transaction.id)
+                        .font(.system(.footnote, design: .monospaced))
+                        .textSelection(.enabled)
+                    Button(String(localized: "monero.history.copyTxID", defaultValue: "Copy transaction ID")) {
+                        UIPasteboard.general.string = transaction.id
+                    }
+                }
+            }
+            .navigationTitle(String(localized: "monero.history.detailsTitle", defaultValue: "Transaction details"))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(String(localized: "common.done", defaultValue: "Done")) {
+                        selectedTransaction = nil
+                    }
+                }
+            }
+        }
+    }
+
+    private func detailValue(_ title: String, _ value: String) -> some View {
+        LabeledContent(title, value: value)
     }
 
     private func createWallet() async {
