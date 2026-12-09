@@ -1739,6 +1739,30 @@ struct ChatMediaTransferCoordinatorContextTests {
     }
 
     @Test @MainActor
+    func sendsMoneroSignedTransactionAsPrivateOpaqueFile() async throws {
+        let context = MockChatMediaTransferContext()
+        let peerID = PeerID(str: "cafebabedeadbeef")
+        context.privateMediaPolicy = .encrypted
+        let transaction = Data([0x01, 0x23, 0x45, 0x67])
+        let coordinator = ChatMediaTransferCoordinator(context: context)
+
+        coordinator.sendMoneroSignedTransaction(transaction, to: peerID)
+
+        #expect(await TestHelpers.waitUntil(
+            { context.privateFileSends.count == 1 },
+            timeout: TestConstants.settleTimeout
+        ))
+        let sent = try #require(context.privateFileSends.first)
+        #expect(sent.peerID == peerID)
+        #expect(sent.packet.mimeType == "application/octet-stream")
+        #expect(sent.packet.content == transaction)
+        #expect(sent.packet.fileName?.hasPrefix("monero-tx-") == true)
+        #expect(sent.packet.encode() != nil)
+        #expect(context.broadcastFileSends.isEmpty)
+        #expect(context.systemMessages.isEmpty)
+    }
+
+    @Test @MainActor
     func sendVoiceNoteWithPublicMeshTargetStaysOnMeshInLocationChannel() async throws {
         let context = MockChatMediaTransferContext()
         // A location channel is active, but the file goes out as a BLE mesh broadcast.
