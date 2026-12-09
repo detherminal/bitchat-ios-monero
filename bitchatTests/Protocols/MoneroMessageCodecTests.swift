@@ -33,6 +33,53 @@ struct MoneroMessageCodecTests {
         #expect(MoneroMessageCodec.decode("[XMR_TX_BLOB]" + String(repeating: "A", count: 244)) == nil)
     }
 
+    @Test func decodesAndroidLegacyPaymentMessagesAndPaymentJSON() throws {
+        let blob = Data([0x01, 0x02, 0x03, 0x04]).base64EncodedString()
+        let expected = MoneroMessageCodec.Message.payment(.init(
+            amountAtomic: 125_000_000_000,
+            timestampMillis: timestamp,
+            status: "pending",
+            txID: nil,
+            destinationAddress: nil,
+            signedTransaction: blob
+        ))
+        let legacy = #"[MONERO_PAYMENT]{"amount":"0.125","signed_tx":"\#(blob)","timestamp":\#(timestamp)}"#
+        let typed = #"{"type":"monero_payment","amount":"0.125","signed_tx":"\#(blob)","timestamp":\#(timestamp)}"#
+        #expect(MoneroMessageCodec.decode(legacy) == expected)
+        #expect(MoneroMessageCodec.decode(typed) == expected)
+        #expect(MoneroMessageCodec.encode(expected)?.hasPrefix("[MONERO_PAYMENT]") == true)
+
+        let typedStatus = #"{"type":"monero_payment","amount":"0.125","status":"pending","timestamp":\#(timestamp)}"#
+        #expect(MoneroMessageCodec.decode(typedStatus) == .payment(.init(
+            amountAtomic: 125_000_000_000,
+            timestampMillis: timestamp,
+            status: "pending",
+            txID: nil,
+            destinationAddress: nil,
+            signedTransaction: nil
+        )))
+    }
+
+    @Test func decodesAndroidTypedMessageAliasesAndNotFoundReceipts() {
+        let addressShare = #"{"type":"monero_address_share","address":"\#(address)","timestamp":\#(timestamp)}"#
+        let request = #"{"type":"monero_payment_request","amount":"0.25","reason":"rent","timestamp":\#(timestamp)}"#
+        let status = #"{"type":"monero_payment_status","tx_id":"\#(txID)","status":"confirmed","timestamp":\#(timestamp)}"#
+        let notFound = #"[MONERO_TX_NOT_FOUND]{"tx_id":"\#(txID)"}"#
+
+        #expect(MoneroMessageCodec.decode(addressShare) == .address(address))
+        #expect(MoneroMessageCodec.decode(request) == .paymentRequest(.init(
+            amountAtomic: 250_000_000_000,
+            reason: "rent",
+            timestampMillis: timestamp
+        )))
+        #expect(MoneroMessageCodec.decode(status) == .paymentStatus(.init(
+            txID: txID,
+            status: "confirmed",
+            timestampMillis: timestamp
+        )))
+        #expect(MoneroMessageCodec.decode(notFound) == .transactionNotFound(txID))
+    }
+
     @Test func exchangesAndroidPaymentRequestMessages() throws {
         let reference = #"[MONERO_REQUEST]{"amount":"0.000123456789","reason":"coffee","timestamp":1700000000000}"#
         let expected = MoneroMessageCodec.Message.paymentRequest(.init(

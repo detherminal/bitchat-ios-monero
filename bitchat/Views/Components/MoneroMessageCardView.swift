@@ -16,13 +16,13 @@ struct MoneroMessageCardView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 7) {
-                Image(systemName: "bitcoinsign.circle.fill")
+                Image(systemName: "circle.hexagongrid.fill")
                     .foregroundStyle(palette.accentBlue)
                 Text(title)
                     .bitchatFont(size: 13, weight: .semibold)
                     .foregroundStyle(palette.primary)
                 Spacer(minLength: 8)
-                if case .transactionFound = message {
+                if showsPeerReportedStatus {
                     Text("Peer reported")
                         .bitchatFont(size: 10, weight: .medium)
                         .foregroundStyle(palette.secondary)
@@ -32,6 +32,34 @@ struct MoneroMessageCardView: View {
             switch message {
             case .address(let address):
                 valueRow(label: "Address", value: Self.abbreviated(address), copyValue: address)
+            case .payment(let payment):
+                valueRow(label: "Amount", value: Self.formattedAmount(payment.amountAtomic) + " XMR")
+                valueRow(label: "Status", value: payment.status)
+                if let destinationAddress = payment.destinationAddress {
+                    valueRow(label: "To", value: Self.abbreviated(destinationAddress), copyValue: destinationAddress)
+                }
+                if let txID = payment.txID {
+                    valueRow(label: "Transaction ID", value: Self.abbreviated(txID), copyValue: txID)
+                }
+                if let signedTransaction = payment.signedTransaction {
+                    Text("The sender shared a signed transaction. Review before broadcasting it.")
+                        .font(.footnote)
+                        .foregroundStyle(palette.secondary)
+                    Button {
+                        ClipboardHelper.copy(signedTransaction)
+                    } label: {
+                        Label("Copy signed transaction", systemImage: "doc.on.doc")
+                    }
+                    .buttonStyle(.bordered)
+                    if let onImportSignedTransaction {
+                        Button {
+                            onImportSignedTransaction(signedTransaction)
+                        } label: {
+                            Label("Review and broadcast…", systemImage: "paperplane")
+                        }
+                        .buttonStyle(.borderedProminent)
+                    }
+                }
             case .signedTransaction(let blob):
                 Text("The sender shared a signed transaction. Review before broadcasting it.")
                     .font(.footnote)
@@ -67,6 +95,9 @@ struct MoneroMessageCardView: View {
                 valueRow(label: "Confirmations", value: String(receipt.confirmations))
                 valueRow(label: "Block", value: String(receipt.blockHeight))
                 valueRow(label: "Transaction ID", value: Self.abbreviated(receipt.txID), copyValue: receipt.txID)
+            case .transactionNotFound(let txID):
+                valueRow(label: "Status", value: "Not found yet")
+                valueRow(label: "Transaction ID", value: Self.abbreviated(txID), copyValue: txID)
             }
         }
         .padding(12)
@@ -82,11 +113,22 @@ struct MoneroMessageCardView: View {
     private var title: String {
         switch message {
         case .address: "Monero address"
+        case .payment: "Monero payment"
         case .signedTransaction: "Signed Monero transaction"
         case .paymentRequest: "Monero payment request"
         case .paymentStatus: "Monero payment status"
         case .transactionID: "Monero transfer"
         case .transactionFound: "Monero transaction found"
+        case .transactionNotFound: "Monero transaction not found"
+        }
+    }
+
+    private var showsPeerReportedStatus: Bool {
+        switch message {
+        case .payment, .paymentStatus, .transactionID, .transactionFound, .transactionNotFound:
+            true
+        case .address, .signedTransaction, .paymentRequest:
+            false
         }
     }
 

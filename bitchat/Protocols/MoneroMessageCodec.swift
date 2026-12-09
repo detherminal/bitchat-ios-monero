@@ -7,8 +7,8 @@
 
 import Foundation
 
-/// Wire bodies for the Android TxID-based flow. The private chat supplies
-/// the authenticated sender independently of these peer-provided fields.
+/// Android-compatible Monero wire formats. The private chat supplies the
+/// authenticated sender independently of these peer-provided fields.
 enum MoneroMessageCodec {
     struct Announcement: Equatable {
         let txID: String
@@ -38,26 +38,63 @@ enum MoneroMessageCodec {
         let timestampMillis: Int64
     }
 
+    struct Payment: Equatable {
+        let amountAtomic: Int64
+        let timestampMillis: Int64
+        let status: String
+        let txID: String?
+        let destinationAddress: String?
+        let signedTransaction: String?
+    }
+
     enum Message: Equatable {
         case address(String)
+        case payment(Payment)
         case signedTransaction(String)
         case paymentRequest(PaymentRequest)
         case paymentStatus(PaymentStatus)
         case transactionID(Announcement)
         case transactionFound(Receipt)
+        case transactionNotFound(String)
     }
 
     private enum Prefix {
         static let address = "[MONERO_ADDRESS]"
+        static let payment = "[MONERO_PAYMENT]"
         static let signedTransaction = "[XMR_TX_BLOB]"
         static let paymentRequest = "[MONERO_REQUEST]"
         static let paymentStatus = "[MONERO_STATUS]"
         static let transactionID = "[MONERO_TXID]"
         static let transactionFound = "[MONERO_TX_FOUND]"
+        static let transactionNotFound = "[MONERO_TX_NOT_FOUND]"
     }
 
     private struct AddressBody: Decodable {
         let address: String
+    }
+
+    private struct PaymentBody: Codable {
+        let amount: String
+        let signedTransaction: String?
+        let txID: String?
+        let destinationAddress: String?
+        let recipientAddress: String?
+        let status: String?
+        let timestampMillis: Int64
+
+        enum CodingKeys: String, CodingKey {
+            case amount, status, timestampMillis = "timestamp"
+            case signedTransaction = "signed_tx"
+            case txID = "tx_id"
+            case destinationAddress = "to_address"
+            case recipientAddress = "recipient_address"
+        }
+    }
+
+    private struct TransactionNotFoundBody: Codable {
+        let txID: String
+
+        enum CodingKeys: String, CodingKey { case txID = "tx_id" }
     }
 
     private struct AnnouncementBody: Codable {
@@ -93,7 +130,7 @@ enum MoneroMessageCodec {
 
     private struct PaymentRequestBody: Codable {
         let amount: String
-        let reason: String
+        let reason: String?
         let timestampMillis: Int64
 
         enum CodingKeys: String, CodingKey {
@@ -118,6 +155,21 @@ enum MoneroMessageCodec {
         case .address(let address):
             guard hasAddressShape(address) else { return nil }
             return Prefix.address + address
+        case .payment(let payment):
+            guard let amount = formatAmount(payment.amountAtomic),
+                  payment.timestampMillis > 0,
+                  validStatus(payment.status),
+                  let signedTransaction = payment.signedTransaction,
+                  Data(base64Encoded: signedTransaction, options: []) != nil else { return nil }
+            return encodeBody(PaymentBody(
+                amount: amount,
+                signedTransaction: signedTransaction,
+                txID: payment.txID.flatMap(canonicalTxID),
+                destinationAddress: payment.destinationAddress.flatMap { hasAddressShape($0) ? $0 : nil },
+                recipientAddress: nil,
+                status: payment.status,
+                timestampMillis: payment.timestampMillis
+            ), prefix: Prefix.payment)
         case .signedTransaction(let blob):
             guard Data(base64Encoded: blob, options: []) != nil else { return nil }
             let content = Prefix.signedTransaction + blob
@@ -166,6 +218,9 @@ enum MoneroMessageCodec {
                 timestampMillis: receipt.timestampMillis
             )
             return encodeBody(body, prefix: Prefix.transactionFound)
+        case .transactionNotFound(let txID):
+            guard let txID = canonicalTxID(txID) else { return nil }
+            return encodeBody(TransactionNotFoundBody(txID: txID), prefix: Prefix.transactionNotFound)
         }
     }
 
@@ -180,6 +235,17 @@ enum MoneroMessageCodec {
             return .signedTransaction(blob)
         }
 
+        if content.hasPrefix(Prefix.payment) {
+            return decodePayment(Data(content.dropFirst(Prefix.payment.count).utf8))
+        }
+
+        if content.hasPrefix(Prefix.transactionNotFound) {
+            let payload = Data(content.dropFirst(Prefix.transactionNotFound.count).utf8)
+            guard let body = try? decoder.decode(TransactionNotFoundBody.self, from: payload),
+                  let txID = canonicalTxID(body.txID) else { return nil }
+            return .transactionNotFound(txID)
+        }
+
         if content.hasPrefix(Prefix.address) {
             let suffix = content.dropFirst(Prefix.address.count)
                 .trimmingCharacters(in: .whitespacesAndNewlines)
@@ -192,11 +258,11 @@ enum MoneroMessageCodec {
         if content.hasPrefix(Prefix.paymentRequest) {
             let payload = Data(content.dropFirst(Prefix.paymentRequest.count).utf8)
             guard let body = try? decoder.decode(PaymentRequestBody.self, from: payload),
-                  let amount = parseAmount(body.amount), validReason(body.reason),
+                  let amount = parseAmount(body.amount), validReason(body.reason ?? ""),
                   body.timestampMillis > 0 else { return nil }
             return .paymentRequest(PaymentRequest(
                 amountAtomic: amount,
-                reason: body.reason,
+                reason: body.reason ?? "",
                 timestampMillis: body.timestampMillis
             ))
         }
@@ -243,7 +309,76 @@ enum MoneroMessageCodec {
                 timestampMillis: body.timestampMillis
             ))
         }
-        return nil
+        guard let data = content.data(using: .utf8),
+              let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let type = object["type"] as? String else { return nil }
+        switch type {
+        case "monero_payment":
+            return decodePayment(data)
+        case "monero_address_share":
+            guard let address = object["address"] as? String, hasAddressShape(address) else { return nil }
+            return .address(address)
+        case "monero_payment_request":
+            return decodePaymentRequest(data)
+        case "monero_payment_status":
+            return decodePaymentStatus(data)
+        default:
+            return nil
+        }
+    }
+
+    private static func decodePayment(_ data: Data) -> Message? {
+        guard let body = try? JSONDecoder().decode(PaymentBody.self, from: data),
+              let amount = parseAmount(body.amount), amount > 0,
+              body.timestampMillis > 0 else { return nil }
+        let signedTransaction = body.signedTransaction?.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let signedTransaction {
+            guard !signedTransaction.isEmpty,
+                  Data(base64Encoded: signedTransaction, options: []) != nil else { return nil }
+        }
+        let txID = body.txID.flatMap(canonicalTxID)
+        let destination = (body.destinationAddress ?? body.recipientAddress).flatMap {
+            hasAddressShape($0) ? $0 : nil
+        }
+        if signedTransaction == nil, let txID, let destination {
+            return .transactionID(Announcement(
+                txID: txID,
+                amountAtomic: amount,
+                destinationAddress: destination,
+                timestampMillis: body.timestampMillis,
+                blockHeight: nil
+            ))
+        }
+        return .payment(Payment(
+            amountAtomic: amount,
+            timestampMillis: body.timestampMillis,
+            status: body.status.flatMap { validStatus($0) ? $0 : nil } ?? "pending",
+            txID: txID,
+            destinationAddress: destination,
+            signedTransaction: signedTransaction
+        ))
+    }
+
+    private static func decodePaymentRequest(_ data: Data) -> Message? {
+        guard let body = try? JSONDecoder().decode(PaymentRequestBody.self, from: data),
+              let amount = parseAmount(body.amount), validReason(body.reason ?? ""),
+              body.timestampMillis > 0 else { return nil }
+        return .paymentRequest(PaymentRequest(
+            amountAtomic: amount,
+            reason: body.reason ?? "",
+            timestampMillis: body.timestampMillis
+        ))
+    }
+
+    private static func decodePaymentStatus(_ data: Data) -> Message? {
+        guard let body = try? JSONDecoder().decode(PaymentStatusBody.self, from: data),
+              let txID = canonicalTxID(body.txID), validStatus(body.status),
+              body.timestampMillis > 0 else { return nil }
+        return .paymentStatus(PaymentStatus(
+            txID: txID,
+            status: body.status,
+            timestampMillis: body.timestampMillis
+        ))
     }
 
     private static func encodeBody(_ body: some Encodable, prefix: String) -> String? {
