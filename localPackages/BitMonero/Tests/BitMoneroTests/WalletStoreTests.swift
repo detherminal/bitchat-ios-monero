@@ -76,6 +76,21 @@ struct WalletStoreTests {
         }
     }
 
+    @Test func signedTransactionImportRejectsMalformedDataAndInsecureNodeBeforeWalletAccess() async throws {
+        let (wallet, directory) = makeStore()
+        defer { try? FileManager.default.removeItem(at: directory) }
+
+        await #expect(throws: WalletError.invalidSignedTransaction) {
+            try await wallet.submitSignedTransaction(base64: "not base64", daemonAddress: "https://node.example")
+        }
+        await #expect(throws: WalletError.invalidDaemonAddress) {
+            try await wallet.submitSignedTransaction(
+                base64: Data([1, 2, 3]).base64EncodedString(),
+                daemonAddress: "http://node.example"
+            )
+        }
+    }
+
     @Test func transferQuoteAndSendRejectInvalidAmountAddressAndDaemonBeforeBroadcast() async throws {
         guard BitMonero.version != nil else { return }
         let (wallet, directory) = makeStore()

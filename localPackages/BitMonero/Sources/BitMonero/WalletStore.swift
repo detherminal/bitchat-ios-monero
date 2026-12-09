@@ -22,6 +22,7 @@ public extension BitMonero {
         case invalidDaemonAddress
         case invalidDestinationAddress
         case invalidTransferAmount
+        case invalidSignedTransaction
         case networkUnavailable
         case walletOperationFailed
         case panicRecoveryPending
@@ -384,6 +385,56 @@ public extension BitMonero {
                         transactionIDs: transactionIDs,
                         walletStored: walletStored
                     )
+                    #else
+                    throw WalletError.nativeLibraryUnavailable
+                    #endif
+                }
+            }
+        }
+
+        /// Submits a Base64 encoded signed transaction file received out of band.
+        /// The caller must obtain explicit user approval before calling this method.
+        public func submitSignedTransaction(
+            base64: String,
+            daemonAddress: String,
+            socksProxyAddress: String? = nil
+        ) async throws {
+            guard base64.utf8.count <= 1_500_000,
+                  let transactionData = Data(base64Encoded: base64, options: []),
+                  !transactionData.isEmpty,
+                  transactionData.count <= 1_000_000 else {
+                throw WalletError.invalidSignedTransaction
+            }
+            guard let normalizedDaemonAddress = Self.normalizedSecureDaemonAddress(daemonAddress) else {
+                throw WalletError.invalidDaemonAddress
+            }
+            if let socksProxyAddress, !Self.isValidSOCKS5Address(socksProxyAddress) {
+                throw WalletError.invalidDaemonAddress
+            }
+
+            try await perform {
+                try self.readExistingWallet { path, password, network in
+                    #if canImport(BitMoneroNative)
+                    let importDirectory = self.directory.appendingPathComponent("transaction-imports", isDirectory: true)
+                    try Self.protectDirectory(importDirectory)
+                    let transactionFile = importDirectory.appendingPathComponent(UUID().uuidString + ".signed-tx")
+                    var options: Data.WritingOptions = [.atomic]
+                    #if os(iOS)
+                    options.insert(.completeFileProtection)
+                    #endif
+                    try transactionData.write(to: transactionFile, options: options)
+                    defer { try? FileManager.default.removeItem(at: transactionFile) }
+
+                    let success = normalizedDaemonAddress.withCString { daemon in
+                        (socksProxyAddress ?? "").withCString { proxy in
+                            transactionFile.path.withCString { file in
+                                bitmonero_wallet_submit_signed_transaction(
+                                    path, password, network.rawValue, daemon, proxy, file
+                                )
+                            }
+                        }
+                    }
+                    guard success else { throw WalletError.walletOperationFailed }
                     #else
                     throw WalletError.nativeLibraryUnavailable
                     #endif

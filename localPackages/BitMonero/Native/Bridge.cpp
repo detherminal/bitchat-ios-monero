@@ -295,3 +295,24 @@ bool bitmonero_wallet_send(const char *path, const char *password, uint8_t netwo
         return true;
     });
 }
+
+bool bitmonero_wallet_submit_signed_transaction(const char *path, const char *password, uint8_t network,
+                                                const char *daemon_address, const char *proxy_address,
+                                                const char *signed_transaction_file) {
+    if (!valid_wallet_arguments(path, password, network) || daemon_address == nullptr ||
+        std::strncmp(daemon_address, "https://", 8) != 0 || proxy_address == nullptr ||
+        signed_transaction_file == nullptr || *signed_transaction_file == '\0') {
+        return false;
+    }
+    return read_wallet([&] { return open_wallet(path, password, network); }, [&](Monero::Wallet &wallet) {
+        const std::string daemon(daemon_address);
+        if (!wallet.init(daemon, 0, "", "", true, false, proxy_address)) {
+            return false;
+        }
+        if (!wallet.submitTransaction(signed_transaction_file)) {
+            return false;
+        }
+        wallet.store("");
+        return true;
+    });
+}

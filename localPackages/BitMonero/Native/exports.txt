@@ -6,5 +6,6 @@ _bitmonero_wallet_open
 _bitmonero_wallet_restore
 _bitmonero_wallet_seed
 _bitmonero_wallet_send
+_bitmonero_wallet_submit_signed_transaction
 _bitmonero_wallet_sync
 _bitmonero_wallet_rescan

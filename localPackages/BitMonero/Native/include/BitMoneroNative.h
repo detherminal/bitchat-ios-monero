@@ -72,6 +72,9 @@ bool bitmonero_wallet_send(const char *path, const char *password, uint8_t netwo
                            uint64_t *actual_fee, char *transaction_ids,
                            size_t transaction_ids_capacity, size_t *transaction_count,
                            bool *wallet_stored);
+bool bitmonero_wallet_submit_signed_transaction(const char *path, const char *password, uint8_t network,
+                                                const char *daemon_address, const char *proxy_address,
+                                                const char *signed_transaction_file);
 
 #ifdef __cplusplus
 }

@@ -108,6 +108,19 @@ enum MoneroWalletService {
         }
     }
 
+    /// Broadcasts an imported signed transaction only after the chat UI's explicit confirmation.
+    @MainActor
+    static func submitSignedTransaction(base64: String, daemonAddress: String) async throws {
+        guard let wallet = shared else { throw BitMonero.WalletError.nativeLibraryUnavailable }
+        try await withAuthorizedSOCKSProxyAddress { proxy in
+            try await wallet.submitSignedTransaction(
+                base64: base64,
+                daemonAddress: daemonAddress,
+                socksProxyAddress: proxy
+            )
+        }
+    }
+
     /// Refreshes wallet balance and chain height only while the app's normal
     /// network gate is open. Tor preference is rechecked after bootstrap so a
     /// request never falls back to direct networking when Tor is required.
