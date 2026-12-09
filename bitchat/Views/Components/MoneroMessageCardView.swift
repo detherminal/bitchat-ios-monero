@@ -31,6 +31,14 @@ struct MoneroMessageCardView: View {
             switch message {
             case .address(let address):
                 valueRow(label: "Address", value: Self.abbreviated(address), copyValue: address)
+            case .paymentRequest(let request):
+                valueRow(label: "Requested", value: Self.formattedAmount(request.amountAtomic) + " XMR")
+                if !request.reason.isEmpty {
+                    valueRow(label: "Reason", value: request.reason)
+                }
+            case .paymentStatus(let paymentStatus):
+                valueRow(label: "Status", value: paymentStatus.status)
+                valueRow(label: "Transaction ID", value: Self.abbreviated(paymentStatus.txID), copyValue: paymentStatus.txID)
             case .transactionID(let announcement):
                 valueRow(label: "Amount", value: Self.formattedAmount(announcement.amountAtomic) + " XMR")
                 valueRow(label: "To", value: Self.abbreviated(announcement.destinationAddress), copyValue: announcement.destinationAddress)
@@ -55,6 +63,8 @@ struct MoneroMessageCardView: View {
     private var title: String {
         switch message {
         case .address: "Monero address"
+        case .paymentRequest: "Monero payment request"
+        case .paymentStatus: "Monero payment status"
         case .transactionID: "Monero transfer"
         case .transactionFound: "Monero transaction found"
         }

@@ -24,6 +24,28 @@ struct MoneroMessageCodecTests {
         #expect(MoneroMessageCodec.encode(.address(address)) == bare)
     }
 
+    @Test func exchangesAndroidPaymentRequestMessages() throws {
+        let reference = #"[MONERO_REQUEST]{"amount":"0.000123456789","reason":"coffee","timestamp":1700000000000}"#
+        let expected = MoneroMessageCodec.Message.paymentRequest(.init(
+            amountAtomic: 123_456_789,
+            reason: "coffee",
+            timestampMillis: timestamp
+        ))
+        #expect(MoneroMessageCodec.decode(reference) == expected)
+        try expectSameJSON(#require(MoneroMessageCodec.encode(expected)), reference, prefix: "[MONERO_REQUEST]")
+    }
+
+    @Test func exchangesAndroidPaymentStatusMessages() throws {
+        let reference = #"[MONERO_STATUS]{"tx_id":"\#(txID)","status":"confirmed","timestamp":1700000000000}"#
+        let expected = MoneroMessageCodec.Message.paymentStatus(.init(
+            txID: txID,
+            status: "confirmed",
+            timestampMillis: timestamp
+        ))
+        #expect(MoneroMessageCodec.decode(reference) == expected)
+        try expectSameJSON(#require(MoneroMessageCodec.encode(expected)), reference, prefix: "[MONERO_STATUS]")
+    }
+
     @Test func exchangesAndroidTransactionAnnouncements() throws {
         let reference = announcementWire(amount: "0.000123456789")
         let expected = announcement(amount: 123_456_789)
@@ -114,6 +136,8 @@ struct MoneroMessageCodecTests {
             "quoted [MONERO_ADDRESS]" + address,
             "[MONERO_ADDRESS]0" + address.dropFirst(),
             "[MONERO_ADDRESS]{",
+            #"[MONERO_REQUEST]{"amount":"-1","reason":"","timestamp":1700000000000}"#,
+            #"[MONERO_STATUS]{"tx_id":"bad","status":"confirmed","timestamp":1700000000000}"#,
             "[MONERO_TXID]{}",
             "[MONERO_TX_FOUND]{}",
             announcementWire(amount: "1", txID: String(repeating: "g", count: 64)),

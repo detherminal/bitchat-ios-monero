@@ -26,14 +26,30 @@ enum MoneroMessageCodec {
         let timestampMillis: Int64
     }
 
+    struct PaymentRequest: Equatable {
+        let amountAtomic: Int64
+        let reason: String
+        let timestampMillis: Int64
+    }
+
+    struct PaymentStatus: Equatable {
+        let txID: String
+        let status: String
+        let timestampMillis: Int64
+    }
+
     enum Message: Equatable {
         case address(String)
+        case paymentRequest(PaymentRequest)
+        case paymentStatus(PaymentStatus)
         case transactionID(Announcement)
         case transactionFound(Receipt)
     }
 
     private enum Prefix {
         static let address = "[MONERO_ADDRESS]"
+        static let paymentRequest = "[MONERO_REQUEST]"
+        static let paymentStatus = "[MONERO_STATUS]"
         static let transactionID = "[MONERO_TXID]"
         static let transactionFound = "[MONERO_TX_FOUND]"
     }
@@ -73,11 +89,49 @@ enum MoneroMessageCodec {
         }
     }
 
+    private struct PaymentRequestBody: Codable {
+        let amount: String
+        let reason: String
+        let timestampMillis: Int64
+
+        enum CodingKeys: String, CodingKey {
+            case amount, reason
+            case timestampMillis = "timestamp"
+        }
+    }
+
+    private struct PaymentStatusBody: Codable {
+        let txID: String
+        let status: String
+        let timestampMillis: Int64
+
+        enum CodingKeys: String, CodingKey {
+            case txID = "tx_id"
+            case status, timestampMillis = "timestamp"
+        }
+    }
+
     static func encode(_ message: Message) -> String? {
         switch message {
         case .address(let address):
             guard hasAddressShape(address) else { return nil }
             return Prefix.address + address
+        case .paymentRequest(let request):
+            guard let amount = formatAmount(request.amountAtomic),
+                  validReason(request.reason), request.timestampMillis > 0 else { return nil }
+            return encodeBody(PaymentRequestBody(
+                amount: amount,
+                reason: request.reason,
+                timestampMillis: request.timestampMillis
+            ), prefix: Prefix.paymentRequest)
+        case .paymentStatus(let paymentStatus):
+            guard let txID = canonicalTxID(paymentStatus.txID),
+                  validStatus(paymentStatus.status), paymentStatus.timestampMillis > 0 else { return nil }
+            return encodeBody(PaymentStatusBody(
+                txID: txID,
+                status: paymentStatus.status,
+                timestampMillis: paymentStatus.timestampMillis
+            ), prefix: Prefix.paymentStatus)
         case .transactionID(let announcement):
             guard let txID = canonicalTxID(announcement.txID),
                   let amount = formatAmount(announcement.amountAtomic),
@@ -121,6 +175,28 @@ enum MoneroMessageCodec {
             let body = try? decoder.decode(AddressBody.self, from: Data(suffix.utf8))
             let address = body?.address ?? suffix
             return hasAddressShape(address) ? .address(address) : nil
+        }
+        if content.hasPrefix(Prefix.paymentRequest) {
+            let payload = Data(content.dropFirst(Prefix.paymentRequest.count).utf8)
+            guard let body = try? decoder.decode(PaymentRequestBody.self, from: payload),
+                  let amount = parseAmount(body.amount), validReason(body.reason),
+                  body.timestampMillis > 0 else { return nil }
+            return .paymentRequest(PaymentRequest(
+                amountAtomic: amount,
+                reason: body.reason,
+                timestampMillis: body.timestampMillis
+            ))
+        }
+        if content.hasPrefix(Prefix.paymentStatus) {
+            let payload = Data(content.dropFirst(Prefix.paymentStatus.count).utf8)
+            guard let body = try? decoder.decode(PaymentStatusBody.self, from: payload),
+                  let txID = canonicalTxID(body.txID), validStatus(body.status),
+                  body.timestampMillis > 0 else { return nil }
+            return .paymentStatus(PaymentStatus(
+                txID: txID,
+                status: body.status,
+                timestampMillis: body.timestampMillis
+            ))
         }
         if content.hasPrefix(Prefix.transactionID) {
             let payload = Data(content.dropFirst(Prefix.transactionID.count).utf8)
@@ -208,5 +284,13 @@ enum MoneroMessageCodec {
             fraction.removeLast()
         }
         return "\(whole).\(fraction)"
+    }
+
+    private static func validReason(_ value: String) -> Bool {
+        value.utf8.count <= 96 && !value.utf8.contains(0)
+    }
+
+    private static func validStatus(_ value: String) -> Bool {
+        !value.isEmpty && value.utf8.count <= 96 && !value.utf8.contains(0)
     }
 }
