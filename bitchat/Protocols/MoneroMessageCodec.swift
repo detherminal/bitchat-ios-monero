@@ -40,6 +40,7 @@ enum MoneroMessageCodec {
 
     enum Message: Equatable {
         case address(String)
+        case signedTransaction(String)
         case paymentRequest(PaymentRequest)
         case paymentStatus(PaymentStatus)
         case transactionID(Announcement)
@@ -48,6 +49,7 @@ enum MoneroMessageCodec {
 
     private enum Prefix {
         static let address = "[MONERO_ADDRESS]"
+        static let signedTransaction = "[XMR_TX_BLOB]"
         static let paymentRequest = "[MONERO_REQUEST]"
         static let paymentStatus = "[MONERO_STATUS]"
         static let transactionID = "[MONERO_TXID]"
@@ -116,6 +118,10 @@ enum MoneroMessageCodec {
         case .address(let address):
             guard hasAddressShape(address) else { return nil }
             return Prefix.address + address
+        case .signedTransaction(let blob):
+            guard Data(base64Encoded: blob, options: []) != nil else { return nil }
+            let content = Prefix.signedTransaction + blob
+            return PrivateMessagePacket.contentFitsOnWire(content) ? content : nil
         case .paymentRequest(let request):
             guard let amount = formatAmount(request.amountAtomic),
                   validReason(request.reason), request.timestampMillis > 0 else { return nil }
@@ -166,6 +172,13 @@ enum MoneroMessageCodec {
     static func decode(_ content: String) -> Message? {
         guard PrivateMessagePacket.contentFitsOnWire(content) else { return nil }
         let decoder = JSONDecoder()
+
+        if content.hasPrefix(Prefix.signedTransaction) {
+            let blob = String(content.dropFirst(Prefix.signedTransaction.count))
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !blob.isEmpty, Data(base64Encoded: blob, options: []) != nil else { return nil }
+            return .signedTransaction(blob)
+        }
 
         if content.hasPrefix(Prefix.address) {
             let suffix = content.dropFirst(Prefix.address.count)

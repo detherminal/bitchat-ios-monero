@@ -14,6 +14,7 @@ struct MoneroWalletSheetView: View {
     @State private var showReplaceConfirmation = false
     @State private var showDeleteConfirmation = false
     @State private var showRescanConfirmation = false
+    @State private var showSignedTransactionConfirmation = false
     @State private var recoveryPhrase: String?
     @State private var walletSnapshot: BitMonero.WalletSnapshot?
     @State private var selectedTransaction: BitMonero.TransactionSnapshot?
@@ -29,14 +30,17 @@ struct MoneroWalletSheetView: View {
     @State private var errorMessage: String?
     @State private var isBusy = false
     @State private var isSyncing = false
+    @State private var signedTransactionInput = ""
 
     var onTransferSent: ((BitMonero.TransferReceipt, String, UInt64) -> Void)?
 
     init(
         initialDestinationAddress: String? = nil,
-        onTransferSent: ((BitMonero.TransferReceipt, String, UInt64) -> Void)? = nil
+        onTransferSent: ((BitMonero.TransferReceipt, String, UInt64) -> Void)? = nil,
+        initialSignedTransaction: String? = nil
     ) {
         _destinationInput = State(initialValue: initialDestinationAddress ?? "")
+        _signedTransactionInput = State(initialValue: initialSignedTransaction ?? "")
         self.onTransferSent = onTransferSent
     }
 
@@ -72,6 +76,7 @@ struct MoneroWalletSheetView: View {
                         walletCard(walletInfo)
                         syncCard
                         sendCard
+                        importSignedTransactionCard
                         if let walletSnapshot {
                             transactionHistoryCard(walletSnapshot)
                         }
@@ -162,6 +167,18 @@ struct MoneroWalletSheetView: View {
             Button(String(localized: "common.cancel", defaultValue: "Cancel"), role: .cancel) {}
         } message: {
             Text(String(localized: "monero.rescan.confirm.message", defaultValue: "This scans the configured HTTPS daemon again from the wallet’s restore height. It can take a long time; existing history will be rebuilt during the scan."))
+        }
+        .confirmationDialog(
+            String(localized: "monero.import.confirm.title", defaultValue: "Broadcast signed transaction?"),
+            isPresented: $showSignedTransactionConfirmation,
+            titleVisibility: .visible
+        ) {
+            Button(String(localized: "monero.import.confirm.action", defaultValue: "Broadcast transaction"), role: .destructive) {
+                Task { await submitSignedTransaction() }
+            }
+            Button(String(localized: "common.cancel", defaultValue: "Cancel"), role: .cancel) {}
+        } message: {
+            Text(String(localized: "monero.import.confirm.message", defaultValue: "This will broadcast the signed transaction received in chat. Confirm its details with the sender before continuing."))
         }
     }
 
@@ -410,6 +427,34 @@ struct MoneroWalletSheetView: View {
         .background(palette.secondary.opacity(0.12), in: RoundedRectangle(cornerRadius: 16))
     }
 
+    private var importSignedTransactionCard: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Label(String(localized: "monero.import.title", defaultValue: "Import signed transaction"), systemImage: "square.and.arrow.down")
+                .font(.headline)
+            Text(String(localized: "monero.import.description", defaultValue: "Paste a Base64 signed transaction. It will only be broadcast after you review and confirm."))
+                .font(.footnote)
+                .foregroundStyle(palette.secondary)
+            TextField(String(localized: "monero.import.placeholder", defaultValue: "Base64 signed transaction"), text: $signedTransactionInput, axis: .vertical)
+                .font(.system(.footnote, design: .monospaced))
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+                .textFieldStyle(.roundedBorder)
+                .lineLimit(3...8)
+                .accessibilityIdentifier("monero.import.signedTransaction")
+            Button {
+                reviewSignedTransaction()
+            } label: {
+                Label(String(localized: "monero.import.review", defaultValue: "Review and broadcast"), systemImage: "checkmark.shield")
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.bordered)
+            .disabled(isBusy || signedTransactionInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            .accessibilityIdentifier("monero.import.review")
+        }
+        .padding(16)
+        .background(palette.secondary.opacity(0.12), in: RoundedRectangle(cornerRadius: 16))
+    }
+
     private func balanceRow(_ title: String, amount: UInt64) -> some View {
         HStack {
             Text(title)
@@ -533,6 +578,33 @@ struct MoneroWalletSheetView: View {
         } catch {
             errorMessage = error.localizedDescription
         }
+    }
+
+    private func submitSignedTransaction() async {
+        let signedTransaction = signedTransactionInput.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !signedTransaction.isEmpty else { return }
+        await performWalletOperation {
+            try await MoneroWalletService.submitSignedTransaction(
+                base64: signedTransaction,
+                daemonAddress: daemonAddress.trimmingCharacters(in: .whitespacesAndNewlines)
+            )
+            transferStatus = String(localized: "monero.import.success", defaultValue: "Signed transaction broadcast.")
+            signedTransactionInput = ""
+        }
+    }
+
+    private func reviewSignedTransaction() {
+        let signedTransaction = signedTransactionInput.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard signedTransaction.utf8.count <= 1_500_000,
+              let decoded = Data(base64Encoded: signedTransaction, options: []),
+              !decoded.isEmpty,
+              decoded.count <= 1_000_000 else {
+            errorMessage = String(localized: "monero.import.invalid", defaultValue: "Enter a valid Base64 signed transaction up to 1 MB.")
+            return
+        }
+        signedTransactionInput = signedTransaction
+        errorMessage = nil
+        showSignedTransactionConfirmation = true
     }
 
     private func transactionDetailsSheet(_ transaction: BitMonero.TransactionSnapshot) -> some View {

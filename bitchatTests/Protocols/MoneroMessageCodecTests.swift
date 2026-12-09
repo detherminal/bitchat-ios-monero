@@ -24,6 +24,15 @@ struct MoneroMessageCodecTests {
         #expect(MoneroMessageCodec.encode(.address(address)) == bare)
     }
 
+    @Test func decodesAndValidatesAndroidSignedTransactionBlobs() {
+        let blob = Data([0x01, 0x02, 0x03, 0x04]).base64EncodedString()
+        let wire = "[XMR_TX_BLOB]" + blob
+        #expect(MoneroMessageCodec.decode(wire) == .signedTransaction(blob))
+        #expect(MoneroMessageCodec.encode(.signedTransaction(blob)) == wire)
+        #expect(MoneroMessageCodec.decode("[XMR_TX_BLOB]not base64") == nil)
+        #expect(MoneroMessageCodec.decode("[XMR_TX_BLOB]" + String(repeating: "A", count: 244)) == nil)
+    }
+
     @Test func exchangesAndroidPaymentRequestMessages() throws {
         let reference = #"[MONERO_REQUEST]{"amount":"0.000123456789","reason":"coffee","timestamp":1700000000000}"#
         let expected = MoneroMessageCodec.Message.paymentRequest(.init(

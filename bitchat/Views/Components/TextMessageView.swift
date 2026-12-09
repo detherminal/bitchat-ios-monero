@@ -33,6 +33,7 @@ struct TextMessageView: View, Equatable {
     private let onTapQuote: ((String, String) -> Void)?
     @State private var expandedMessageIDs: Set<String> = []
     @State private var showDeliveryDetail = false
+    @State private var pendingMoneroSignedTransaction: String?
 
     init(
         message: BitchatMessage,
@@ -66,7 +67,12 @@ struct TextMessageView: View, Equatable {
     var body: some View {
         Group {
             if message.isPrivate, let moneroMessage = MoneroMessageCodec.decode(message.content) {
-                MoneroMessageCardView(message: moneroMessage)
+                MoneroMessageCardView(
+                    message: moneroMessage,
+                    onImportSignedTransaction: canImportMoneroSignedTransaction
+                        ? { blob in pendingMoneroSignedTransaction = blob }
+                        : nil
+                )
             } else if theme.usesGlassChrome {
                 modernGlassBody
             } else {
@@ -92,6 +98,21 @@ struct TextMessageView: View, Equatable {
                 showDeliveryDetail = false
             }
         }
+        .sheet(isPresented: Binding(
+            get: { pendingMoneroSignedTransaction != nil },
+            set: { if !$0 { pendingMoneroSignedTransaction = nil } }
+        )) {
+            MoneroWalletSheetView(initialSignedTransaction: pendingMoneroSignedTransaction)
+                .presentationDetents([.large])
+                .presentationDragIndicator(.visible)
+        }
+    }
+
+    private var canImportMoneroSignedTransaction: Bool {
+        privatePeer != nil
+            && privatePeer?.isGroup == false
+            && privatePeer?.isGeoDM == false
+            && privatePeer?.isGeoChat == false
     }
 
     /// Modern Liquid Glass chat bubble layout (no IRC `<@name>` brackets).

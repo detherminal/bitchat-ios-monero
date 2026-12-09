@@ -11,6 +11,7 @@ struct MoneroMessageCardView: View {
     @ThemedPalette private var palette
 
     let message: MoneroMessageCodec.Message
+    var onImportSignedTransaction: ((String) -> Void)?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -31,6 +32,24 @@ struct MoneroMessageCardView: View {
             switch message {
             case .address(let address):
                 valueRow(label: "Address", value: Self.abbreviated(address), copyValue: address)
+            case .signedTransaction(let blob):
+                Text("The sender shared a signed transaction. Review before broadcasting it.")
+                    .font(.footnote)
+                    .foregroundStyle(palette.secondary)
+                Button {
+                    ClipboardHelper.copy(blob)
+                } label: {
+                    Label("Copy signed transaction", systemImage: "doc.on.doc")
+                }
+                .buttonStyle(.bordered)
+                if let onImportSignedTransaction {
+                    Button {
+                        onImportSignedTransaction(blob)
+                    } label: {
+                        Label("Review and broadcast…", systemImage: "paperplane")
+                    }
+                    .buttonStyle(.borderedProminent)
+                }
             case .paymentRequest(let request):
                 valueRow(label: "Requested", value: Self.formattedAmount(request.amountAtomic) + " XMR")
                 if !request.reason.isEmpty {
@@ -63,6 +82,7 @@ struct MoneroMessageCardView: View {
     private var title: String {
         switch message {
         case .address: "Monero address"
+        case .signedTransaction: "Signed Monero transaction"
         case .paymentRequest: "Monero payment request"
         case .paymentStatus: "Monero payment status"
         case .transactionID: "Monero transfer"
