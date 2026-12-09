@@ -682,6 +682,7 @@ struct MoneroWalletSheetView: View {
             )
             showingRestore = false
             restoreSeed = ""
+            try await syncRestoredWalletIfNodeIsConfigured()
         }
     }
 
@@ -697,7 +698,16 @@ struct MoneroWalletSheetView: View {
             recoveryPhrase = nil
             showingRestore = false
             restoreSeed = ""
+            try await syncRestoredWalletIfNodeIsConfigured()
         }
+    }
+
+    private func syncRestoredWalletIfNodeIsConfigured() async throws {
+        let daemon = daemonAddress.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !daemon.isEmpty else { return }
+        isSyncing = true
+        defer { isSyncing = false }
+        walletSnapshot = try await MoneroWalletService.synchronize(daemonAddress: daemon)
     }
 
     private func deleteWallet() async {

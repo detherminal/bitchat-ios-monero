@@ -128,6 +128,11 @@ public extension BitMonero {
             var suspended = false
         }
 
+        private enum RestoreSyncState {
+            case rescan(UInt64)
+            case synchronize
+        }
+
         private let directory: URL
         private let credentials: Credentials
         private static let queue = DispatchQueue(label: "chat.bitchat.monero.wallet", qos: .userInitiated)
@@ -136,6 +141,7 @@ public extension BitMonero {
         private var active: URL { directory.appendingPathComponent("active", isDirectory: true) }
         private var staging: URL { directory.appendingPathComponent("staging", isDirectory: true) }
         private var previous: URL { directory.appendingPathComponent("previous", isDirectory: true) }
+        private var pendingRestoreScan: URL { active.appendingPathComponent("pending-restore-scan") }
 
         public init(directory: URL, credentials: Credentials) {
             self.directory = directory
@@ -215,6 +221,18 @@ public extension BitMonero {
             return try await perform {
                 try self.readExistingWallet { path, password, network in
                     #if canImport(BitMoneroNative)
+                    let pendingRestoreState = try self.pendingRestoreSyncState()
+                    if let pendingRestoreState, case .rescan(let restoreHeight) = pendingRestoreState {
+                        let rescanSucceeded = normalizedDaemonAddress.withCString { daemon in
+                            (socksProxyAddress ?? "").withCString { proxy in
+                                bitmonero_wallet_rescan(
+                                    path, password, network.rawValue, daemon, proxy, restoreHeight
+                                )
+                            }
+                        }
+                        guard rescanSucceeded else { throw WalletError.walletOperationFailed }
+                        try self.markRestoreRescanComplete()
+                    }
                     var snapshot = bitmonero_wallet_snapshot()
                     var transactions = [bitmonero_wallet_transaction](repeating: bitmonero_wallet_transaction(), count: 100)
                     var transactionCount = 0
@@ -229,7 +247,7 @@ public extension BitMonero {
                         }
                     }
                     guard success else { throw WalletError.walletOperationFailed }
-                    return WalletSnapshot(
+                    let result = WalletSnapshot(
                         balance: snapshot.balance,
                         unlockedBalance: snapshot.unlocked_balance,
                         walletHeight: snapshot.wallet_height,
@@ -253,6 +271,10 @@ public extension BitMonero {
                             )
                         }
                     )
+                    if pendingRestoreState != nil, result.isSynchronized {
+                        try self.clearPendingRestoreScan()
+                    }
+                    return result
                     #else
                     throw WalletError.nativeLibraryUnavailable
                     #endif
@@ -282,6 +304,7 @@ public extension BitMonero {
                         }
                     }
                     guard success else { throw WalletError.walletOperationFailed }
+                    try self.markRestoreRescanComplete()
                     #else
                     throw WalletError.nativeLibraryUnavailable
                     #endif
@@ -503,6 +526,9 @@ public extension BitMonero {
                 options.insert(.completeFileProtection)
                 #endif
                 try Data([network.rawValue]).write(to: staging.appendingPathComponent("network"), options: options)
+                if case .restore(_, let restoreHeight) = operation {
+                    try Self.writePendingRestoreScan(restoreHeight, in: staging)
+                }
                 // Publish the wallet and its network together after the credential is durable.
                 try FileManager.default.moveItem(at: staging, to: active)
                 return info
@@ -528,6 +554,7 @@ public extension BitMonero {
                 options.insert(.completeFileProtection)
                 #endif
                 try Data([network.rawValue]).write(to: staging.appendingPathComponent("network"), options: options)
+                try Self.writePendingRestoreScan(restoreHeight, in: staging)
                 try FileManager.default.moveItem(at: active, to: previous)
                 do {
                     try FileManager.default.moveItem(at: staging, to: active)
@@ -547,6 +574,40 @@ public extension BitMonero {
             guard !FileManager.default.fileExists(atPath: active.path),
                   FileManager.default.fileExists(atPath: previous.path) else { return }
             try FileManager.default.moveItem(at: previous, to: active)
+        }
+
+        private func pendingRestoreSyncState() throws -> RestoreSyncState? {
+            guard FileManager.default.fileExists(atPath: pendingRestoreScan.path) else { return nil }
+            let data = try Data(contentsOf: pendingRestoreScan)
+            let value = String(decoding: data, as: UTF8.self)
+            if value == "synchronize" { return .synchronize }
+            guard value.hasPrefix("rescan:"),
+                  let height = UInt64(value.dropFirst("rescan:".count)) else {
+                throw WalletError.walletOperationFailed
+            }
+            return .rescan(height)
+        }
+
+        private func clearPendingRestoreScan() throws {
+            guard FileManager.default.fileExists(atPath: pendingRestoreScan.path) else { return }
+            try FileManager.default.removeItem(at: pendingRestoreScan)
+        }
+
+        private func markRestoreRescanComplete() throws {
+            try Self.writeRestoreSyncState("synchronize", in: active)
+        }
+
+        private static func writePendingRestoreScan(_ height: UInt64, in directory: URL) throws {
+            try writeRestoreSyncState("rescan:\(height)", in: directory)
+        }
+
+        private static func writeRestoreSyncState(_ state: String, in directory: URL) throws {
+            var options: Data.WritingOptions = [.atomic]
+            #if os(iOS)
+            options.insert(.completeFileProtection)
+            #endif
+            let marker = directory.appendingPathComponent("pending-restore-scan")
+            try Data(state.utf8).write(to: marker, options: options)
         }
 
         private func readExistingWallet<Value>(

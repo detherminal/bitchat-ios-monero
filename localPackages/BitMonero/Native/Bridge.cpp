@@ -161,16 +161,38 @@ bool bitmonero_wallet_sync(const char *path, const char *password, uint8_t netwo
         if (!wallet.refresh()) {
             return false;
         }
-        snapshot->balance = wallet.balance();
-        snapshot->unlocked_balance = wallet.unlockedBalance();
-        snapshot->wallet_height = wallet.blockChainHeight();
-        snapshot->daemon_height = wallet.daemonBlockChainHeight();
-        snapshot->synchronized = wallet.synchronized();
+        // wallet2 can expose a transient zero balance until the transaction
+        // history has rebuilt its transfer cache after refresh. Android forces
+        // this rebuild before reading balance; keep the same ordering here.
         auto *history = wallet.history();
         if (history == nullptr) {
             return false;
         }
         history->refresh();
+        // Persist the rebuilt transfer cache before reading balance. Android
+        // uses this ordering for restored wallets because wallet2 may still
+        // report zero immediately after refresh/history materialization.
+        wallet.store("");
+        uint64_t balance = 0;
+        uint64_t unlocked_balance = 0;
+        for (int attempt = 0; attempt < 4; ++attempt) {
+            const uint64_t current_balance = wallet.balance(0);
+            const uint64_t current_unlocked_balance = wallet.unlockedBalance(0);
+            if (current_balance > balance ||
+                (current_balance == balance && current_unlocked_balance > unlocked_balance)) {
+                balance = current_balance;
+                unlocked_balance = current_unlocked_balance;
+            }
+            if (current_balance > 0 || (balance > 0 && attempt > 0) || attempt == 3) {
+                break;
+            }
+            std::this_thread::sleep_for(std::chrono::seconds(1));
+        }
+        snapshot->balance = balance;
+        snapshot->unlocked_balance = unlocked_balance;
+        snapshot->wallet_height = wallet.blockChainHeight();
+        snapshot->daemon_height = wallet.daemonBlockChainHeight();
+        snapshot->synchronized = wallet.synchronized();
         const size_t history_count = static_cast<size_t>(history->count());
         const size_t copied_count = std::min(history_count, transaction_capacity);
         snapshot->transactions_truncated = copied_count < history_count;
