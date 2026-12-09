@@ -77,6 +77,9 @@ struct BitchatApp: App {
                 .onAppear {
                     appDelegate.runtime = runtime
                     runtime.start()
+                    #if os(iOS)
+                    MoneroForegroundSyncCoordinator.shared.setAppActive(scenePhase == .active)
+                    #endif
                 }
                 .onOpenURL { url in
                     runtime.handleOpenURL(url)
@@ -89,9 +92,11 @@ struct BitchatApp: App {
                 #if os(iOS)
                 .onChange(of: scenePhase) { _, newPhase in
                     runtime.handleScenePhaseChange(newPhase)
+                    MoneroForegroundSyncCoordinator.shared.setAppActive(newPhase == .active)
                 }
                 .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
                     runtime.handleDidBecomeActiveNotification()
+                    MoneroForegroundSyncCoordinator.shared.setAppActive(true)
                 }
                 #elseif os(macOS)
                 .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in

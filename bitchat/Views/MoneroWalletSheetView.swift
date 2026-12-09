@@ -6,6 +6,7 @@ import UIKit
 struct MoneroWalletSheetView: View {
     @Environment(\.dismiss) private var dismiss
     @ThemedPalette private var palette
+    @ObservedObject private var automaticSync = MoneroForegroundSyncCoordinator.shared
     @AppStorage("monero.daemon.address") private var daemonAddress = ""
 
     @State private var walletInfo: BitMonero.WalletInfo?
@@ -14,6 +15,7 @@ struct MoneroWalletSheetView: View {
     @State private var showReplaceConfirmation = false
     @State private var showDeleteConfirmation = false
     @State private var showRescanConfirmation = false
+    @State private var showAddressQRCode = false
     @State private var showSignedTransactionConfirmation = false
     @State private var recoveryPhrase: String?
     @State private var walletSnapshot: BitMonero.WalletSnapshot?
@@ -118,9 +120,27 @@ struct MoneroWalletSheetView: View {
         }
         .themedSheetBackground()
         .foregroundColor(palette.primary)
+        .onChange(of: automaticSync.walletInfo) { _, info in
+            guard info == walletInfo, let snapshot = automaticSync.snapshot else { return }
+            walletSnapshot = snapshot
+        }
+        .onChange(of: automaticSync.snapshot) { _, snapshot in
+            guard automaticSync.walletInfo == walletInfo, let snapshot else { return }
+            walletSnapshot = snapshot
+        }
+        .onChange(of: automaticSync.progress) { _, progress in
+            guard automaticSync.walletInfo == walletInfo, automaticSync.isSyncing else { return }
+            syncProgress = progress
+        }
+        .onChange(of: automaticSync.isSyncing) { _, syncing in
+            if !isBusy { isSyncing = syncing }
+        }
+        .onChange(of: automaticSync.lastError) { _, error in
+            if !isBusy, let error { errorMessage = error }
+        }
         .task {
             await loadExistingWallet()
-            if ProcessInfo.processInfo.arguments.contains("--open-monero-wallet"), walletInfo != nil,
+            if walletInfo != nil,
                !daemonAddress.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 await synchronizeWallet()
             }
@@ -372,6 +392,15 @@ struct MoneroWalletSheetView: View {
 
                     Menu {
                         Button {
+                            showAddressQRCode.toggle()
+                        } label: {
+                            Label(
+                                String(localized: showAddressQRCode ? "monero.wallet.hideQR" : "monero.wallet.showQR", defaultValue: showAddressQRCode ? "Hide address QR code" : "Show address QR code"),
+                                systemImage: "qrcode"
+                            )
+                        }
+
+                        Button {
                             Task { await revealRecoveryPhrase() }
                         } label: {
                             Label(String(localized: "monero.wallet.showRecovery", defaultValue: "Show recovery phrase"), systemImage: "key.horizontal")
@@ -400,6 +429,20 @@ struct MoneroWalletSheetView: View {
                     }
                     .buttonStyle(.bordered)
                     .accessibilityLabel(String(localized: "monero.wallet.more", defaultValue: "Wallet options"))
+                }
+
+                if showAddressQRCode {
+                    VStack(spacing: 8) {
+                        QRCodeImage(data: info.address, size: 184)
+                            .padding(12)
+                            .background(.white, in: RoundedRectangle(cornerRadius: 14))
+                            .accessibilityLabel(String(localized: "monero.wallet.addressQR", defaultValue: "QR code for Monero wallet address"))
+                        Text(String(localized: "monero.wallet.addressQR.caption", defaultValue: "Scan to receive Monero"))
+                            .font(.caption)
+                            .foregroundStyle(palette.secondary)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.top, 4)
                 }
 
                 LabeledContent(
@@ -819,6 +862,7 @@ struct MoneroWalletSheetView: View {
                 restoreHeight: height
             )
             walletSnapshot = nil
+            showAddressQRCode = false
             recoveryPhrase = nil
             showingRestore = false
             restoreSeed = ""
@@ -843,6 +887,7 @@ struct MoneroWalletSheetView: View {
             transferStatus = nil
             destinationInput = ""
             amountInput = ""
+            showAddressQRCode = false
         }
     }
 
@@ -870,10 +915,15 @@ struct MoneroWalletSheetView: View {
 
     private func synchronizeWalletSnapshot(daemonAddress: String) async throws -> BitMonero.WalletSnapshot {
         syncProgress = nil
-        return try await MoneroWalletService.synchronize(
+        automaticSync.noteSyncAttemptStarted()
+        let snapshot = try await MoneroWalletService.synchronize(
             daemonAddress: daemonAddress,
             progress: syncProgressReporter
         )
+        if let walletInfo {
+            automaticSync.record(snapshot, for: walletInfo)
+        }
+        return snapshot
     }
 
     private func rescanWallet() async {
