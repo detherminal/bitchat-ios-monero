@@ -319,24 +319,24 @@ struct MoneroWalletSheetView: View {
 
                 if let walletSnapshot {
                     VStack(alignment: .leading, spacing: 3) {
-                        Text(String(localized: "monero.balance.total", defaultValue: "Total balance"))
+                        Text(String(localized: "monero.balance.unlocked", defaultValue: "Unlocked balance"))
                             .font(.caption)
                             .foregroundStyle(palette.secondary)
-                        Text("\(formattedXMR(walletSnapshot.balance)) XMR")
+                        Text("\(formattedXMR(walletSnapshot.unlockedBalance)) XMR")
                             .font(.system(.title2, design: .rounded).weight(.semibold))
                             .monospacedDigit()
                             .lineLimit(1)
                             .minimumScaleFactor(0.75)
-                            .accessibilityIdentifier("monero.wallet.balance")
+                            .accessibilityIdentifier("monero.wallet.unlockedBalance")
                     }
 
                     HStack(spacing: 8) {
-                        Text(String(localized: "monero.balance.unlocked", defaultValue: "Unlocked"))
+                        Text(String(localized: "monero.balance.totalLabel", defaultValue: "Total balance"))
                             .foregroundStyle(palette.secondary)
-                        Text("\(formattedXMR(walletSnapshot.unlockedBalance)) XMR")
+                        Text("\(formattedXMR(walletSnapshot.balance)) XMR")
                             .fontWeight(.medium)
                             .monospacedDigit()
-                            .accessibilityIdentifier("monero.wallet.unlockedBalance")
+                            .accessibilityIdentifier("monero.wallet.balance")
                     }
                     .font(.caption)
                 } else {
