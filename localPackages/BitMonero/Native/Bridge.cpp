@@ -5,6 +5,7 @@
 
 #include <cstring>
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <memory>
 #include <thread>
@@ -37,13 +38,23 @@ Monero::WalletManager &wallet_manager() {
 
 class WalletSyncProgressListener final : public Monero::WalletListener {
 public:
-    WalletSyncProgressListener(bitmonero_wallet_sync_progress_callback callback, void *context)
-        : callback_(callback), context_(context) {}
+    WalletSyncProgressListener(bitmonero_wallet_sync_progress_callback callback, void *context,
+                               bitmonero_wallet_sync_checkpoint_callback checkpoint_callback,
+                               void *checkpoint_context)
+        : callback_(callback), context_(context), checkpoint_callback_(checkpoint_callback),
+          checkpoint_context_(checkpoint_context), last_checkpoint_(std::chrono::steady_clock::now()) {}
 
     void moneySpent(const std::string &, uint64_t) override {}
     void moneyReceived(const std::string &, uint64_t) override {}
     void unconfirmedMoneyReceived(const std::string &, uint64_t) override {}
-    void newBlock(uint64_t height) override { report(height, daemon_height_); }
+    void newBlock(uint64_t height) override {
+        report(height, daemon_height_);
+        if (wallet_ != nullptr && checkpoint_callback_ != nullptr &&
+            std::chrono::steady_clock::now() - last_checkpoint_ >= std::chrono::seconds(30)) {
+            checkpoint_requested_.store(true, std::memory_order_relaxed);
+            wallet_->stop();
+        }
+    }
     void updated() override {}
     void refreshed() override {}
 
@@ -55,6 +66,20 @@ public:
     void reportScanStart(uint64_t height, const Monero::Wallet &wallet) {
         updateDaemonHeight(wallet);
         report(height, daemon_height_);
+    }
+
+    void attachWallet(Monero::Wallet &wallet) { wallet_ = &wallet; }
+
+    bool takeCheckpointRequest() {
+        const bool requested = checkpoint_requested_.exchange(false, std::memory_order_relaxed);
+        if (requested) last_checkpoint_ = std::chrono::steady_clock::now();
+        return requested;
+    }
+
+    void reportCheckpoint(const Monero::Wallet &wallet) const {
+        if (checkpoint_callback_ != nullptr) {
+            checkpoint_callback_(wallet.blockChainHeight(), checkpoint_context_);
+        }
     }
 
     void report(uint64_t wallet_height, uint64_t daemon_height) const {
@@ -73,8 +98,34 @@ private:
 
     bitmonero_wallet_sync_progress_callback callback_;
     void *context_;
+    bitmonero_wallet_sync_checkpoint_callback checkpoint_callback_;
+    void *checkpoint_context_;
+    Monero::Wallet *wallet_ = nullptr;
+    std::atomic<bool> checkpoint_requested_{false};
+    std::chrono::steady_clock::time_point last_checkpoint_;
     uint64_t daemon_height_ = 0;
 };
+
+bool continue_with_checkpoints(Monero::Wallet &wallet, WalletSyncProgressListener &listener) {
+    while (listener.takeCheckpointRequest()) {
+        auto *history = wallet.history();
+        if (history == nullptr) return false;
+        history->refresh();
+        if (!wallet.store("")) return false;
+        listener.reportCheckpoint(wallet);
+        if (wallet.synchronized()) break;
+        if (!wallet.refresh()) return false;
+    }
+    return true;
+}
+
+bool refresh_with_checkpoints(Monero::Wallet &wallet, WalletSyncProgressListener &listener) {
+    return wallet.refresh() && continue_with_checkpoints(wallet, listener);
+}
+
+bool rescan_with_checkpoints(Monero::Wallet &wallet, WalletSyncProgressListener &listener) {
+    return wallet.rescanBlockchain() && continue_with_checkpoints(wallet, listener);
+}
 
 bool valid_wallet_arguments(const char *path, const char *password, uint8_t network) {
     return path != nullptr && *path != '\0' && password != nullptr &&
@@ -187,23 +238,27 @@ bool bitmonero_wallet_sync(const char *path, const char *password, uint8_t netwo
                            bitmonero_wallet_transaction *transactions,
                            size_t transaction_capacity, size_t *transaction_count,
                            bitmonero_wallet_sync_progress_callback progress_callback,
-                           void *progress_context) {
+                           void *progress_context,
+                           bitmonero_wallet_sync_checkpoint_callback checkpoint_callback,
+                           void *checkpoint_context) {
     if (!valid_wallet_arguments(path, password, network) || daemon_address == nullptr ||
         *daemon_address == '\0' || proxy_address == nullptr || snapshot == nullptr ||
         transactions == nullptr || transaction_count == nullptr) {
         return false;
     }
-    WalletSyncProgressListener listener(progress_callback, progress_context);
+    WalletSyncProgressListener listener(progress_callback, progress_context,
+                                       checkpoint_callback, checkpoint_context);
     return read_wallet([&] {
         return wallet_manager().openWallet(path, password, static_cast<Monero::NetworkType>(network), 1, &listener);
     }, [&](Monero::Wallet &wallet) {
+        listener.attachWallet(wallet);
         const std::string daemon(daemon_address);
         const bool tls = daemon.rfind("https://", 0) == 0;
         if (!wallet.init(daemon, 0, "", "", tls, false, proxy_address)) {
             return false;
         }
         listener.reportCurrent(wallet);
-        if (!wallet.refresh()) {
+        if (!refresh_with_checkpoints(wallet, listener)) {
             return false;
         }
         // wallet2 can expose a transient zero balance until the transaction
@@ -265,23 +320,27 @@ bool bitmonero_wallet_rescan(const char *path, const char *password, uint8_t net
                             const char *daemon_address, const char *proxy_address,
                             uint64_t restore_height,
                             bitmonero_wallet_sync_progress_callback progress_callback,
-                            void *progress_context) {
+                            void *progress_context,
+                            bitmonero_wallet_sync_checkpoint_callback checkpoint_callback,
+                            void *checkpoint_context) {
     if (!valid_wallet_arguments(path, password, network) || daemon_address == nullptr ||
         *daemon_address == '\0' || proxy_address == nullptr ||
         std::strncmp(daemon_address, "https://", 8) != 0) {
         return false;
     }
-    WalletSyncProgressListener listener(progress_callback, progress_context);
+    WalletSyncProgressListener listener(progress_callback, progress_context,
+                                       checkpoint_callback, checkpoint_context);
     return read_wallet([&] {
         return wallet_manager().openWallet(path, password, static_cast<Monero::NetworkType>(network), 1, &listener);
     }, [&](Monero::Wallet &wallet) {
+        listener.attachWallet(wallet);
         const std::string daemon(daemon_address);
         if (!wallet.init(daemon, 0, "", "", true, false, proxy_address)) {
             return false;
         }
         listener.reportScanStart(restore_height, wallet);
         wallet.setRefreshFromBlockHeight(restore_height);
-        if (!wallet.rescanBlockchain()) {
+        if (!rescan_with_checkpoints(wallet, listener)) {
             return false;
         }
         return wallet.store("");

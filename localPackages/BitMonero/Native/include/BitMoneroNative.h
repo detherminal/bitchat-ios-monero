@@ -52,6 +52,8 @@ typedef struct {
 typedef void (*bitmonero_wallet_sync_progress_callback)(uint64_t wallet_height,
                                                        uint64_t daemon_height,
                                                        void *context);
+typedef void (*bitmonero_wallet_sync_checkpoint_callback)(uint64_t wallet_height,
+                                                         void *context);
 
 bool bitmonero_wallet_create(const char *path, const char *password, uint8_t network, bitmonero_wallet_info *info);
 bool bitmonero_wallet_open(const char *path, const char *password, uint8_t network, bitmonero_wallet_info *info);
@@ -64,12 +66,16 @@ bool bitmonero_wallet_sync(const char *path, const char *password, uint8_t netwo
                            bitmonero_wallet_transaction *transactions,
                            size_t transaction_capacity, size_t *transaction_count,
                            bitmonero_wallet_sync_progress_callback progress_callback,
-                           void *progress_context);
+                           void *progress_context,
+                           bitmonero_wallet_sync_checkpoint_callback checkpoint_callback,
+                           void *checkpoint_context);
 bool bitmonero_wallet_rescan(const char *path, const char *password, uint8_t network,
                              const char *daemon_address, const char *proxy_address,
                              uint64_t restore_height,
                              bitmonero_wallet_sync_progress_callback progress_callback,
-                             void *progress_context);
+                             void *progress_context,
+                             bitmonero_wallet_sync_checkpoint_callback checkpoint_callback,
+                             void *checkpoint_context);
 bool bitmonero_wallet_estimate_transfer(const char *path, const char *password, uint8_t network,
                                         const char *daemon_address, const char *proxy_address,
                                         const char *destination, uint64_t amount,

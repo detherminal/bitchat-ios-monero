@@ -9,10 +9,20 @@ import BitMoneroNative
 #if canImport(BitMoneroNative)
 private final class WalletSyncProgressContext: @unchecked Sendable {
     let report: @Sendable (BitMonero.WalletSyncProgress) -> Void
+    let checkpoint: @Sendable (UInt64) -> Void
 
-    init(report: @escaping @Sendable (BitMonero.WalletSyncProgress) -> Void) {
+    init(
+        report: @escaping @Sendable (BitMonero.WalletSyncProgress) -> Void,
+        checkpoint: @escaping @Sendable (UInt64) -> Void
+    ) {
         self.report = report
+        self.checkpoint = checkpoint
     }
+}
+
+private func receiveWalletSyncCheckpoint(_ walletHeight: UInt64, _ context: UnsafeMutableRawPointer?) {
+    guard let context else { return }
+    Unmanaged<WalletSyncProgressContext>.fromOpaque(context).takeUnretainedValue().checkpoint(walletHeight)
 }
 
 private func receiveWalletSyncProgress(
@@ -269,7 +279,10 @@ public extension BitMonero {
                 throw WalletError.invalidDaemonAddress
             }
             #if canImport(BitMoneroNative)
-            let progressContext = progress.map(WalletSyncProgressContext.init(report:))
+            let progressContext = WalletSyncProgressContext(
+                report: progress ?? { _ in },
+                checkpoint: { _ in }
+            )
             #endif
             return try await perform {
                 try self.readExistingWallet { path, password, network in
@@ -278,12 +291,13 @@ public extension BitMonero {
                     if let pendingRestoreState, case .rescan(let restoreHeight) = pendingRestoreState {
                         let progressCallback: bitmonero_wallet_sync_progress_callback? =
                             progressContext == nil ? nil : receiveWalletSyncProgress
-                        let progressPointer = progressContext.map { Unmanaged.passUnretained($0).toOpaque() }
+                        let progressPointer = Unmanaged.passUnretained(progressContext).toOpaque()
                         let rescanSucceeded = normalizedDaemonAddress.withCString { daemon in
                             (socksProxyAddress ?? "").withCString { proxy in
                                 bitmonero_wallet_rescan(
                                     path, password, network.rawValue, daemon, proxy, restoreHeight,
-                                    progressCallback, progressPointer
+                                    progressCallback, progressPointer,
+                                    receiveWalletSyncCheckpoint, progressPointer
                                 )
                             }
                         }
@@ -295,14 +309,15 @@ public extension BitMonero {
                     var transactionCount = 0
                     let progressCallback: bitmonero_wallet_sync_progress_callback? =
                         progressContext == nil ? nil : receiveWalletSyncProgress
-                    let progressPointer = progressContext.map { Unmanaged.passUnretained($0).toOpaque() }
+                    let progressPointer = Unmanaged.passUnretained(progressContext).toOpaque()
                     let success = transactions.withUnsafeMutableBufferPointer { buffer in
                         normalizedDaemonAddress.withCString { daemon in
                             (socksProxyAddress ?? "").withCString { proxy in
                                 bitmonero_wallet_sync(
                                     path, password, network.rawValue, daemon, proxy, &snapshot,
                                     buffer.baseAddress!, buffer.count, &transactionCount,
-                                    progressCallback, progressPointer
+                                    progressCallback, progressPointer,
+                                    receiveWalletSyncCheckpoint, progressPointer
                                 )
                             }
                         }
@@ -358,7 +373,13 @@ public extension BitMonero {
                 throw WalletError.invalidDaemonAddress
             }
             #if canImport(BitMoneroNative)
-            let progressContext = progress.map(WalletSyncProgressContext.init(report:))
+            let progressContext = WalletSyncProgressContext(
+                report: progress ?? { _ in },
+                checkpoint: { [weak self] _ in
+                    guard let self else { return }
+                    try? self.markRestoreRescanComplete()
+                }
+            )
             #endif
             try await perform {
                 try self.readExistingWallet { path, password, network in
@@ -367,12 +388,13 @@ public extension BitMonero {
                     try Self.writePendingRestoreScan(restoreHeight, in: self.active)
                     let progressCallback: bitmonero_wallet_sync_progress_callback? =
                         progressContext == nil ? nil : receiveWalletSyncProgress
-                    let progressPointer = progressContext.map { Unmanaged.passUnretained($0).toOpaque() }
+                    let progressPointer = Unmanaged.passUnretained(progressContext).toOpaque()
                     let success = normalizedDaemonAddress.withCString { daemon in
                         (socksProxyAddress ?? "").withCString { proxy in
                             bitmonero_wallet_rescan(
                                 path, password, network.rawValue, daemon, proxy, restoreHeight,
-                                progressCallback, progressPointer
+                                progressCallback, progressPointer,
+                                receiveWalletSyncCheckpoint, progressPointer
                             )
                         }
                     }
