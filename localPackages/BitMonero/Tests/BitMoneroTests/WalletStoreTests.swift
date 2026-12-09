@@ -91,6 +91,37 @@ struct WalletStoreTests {
         }
     }
 
+    @Test func signedTransactionPreparationRejectsAmountAndRouteBeforeWalletAccess() async throws {
+        let (wallet, directory) = makeStore()
+        defer { try? FileManager.default.removeItem(at: directory) }
+
+        await #expect(throws: WalletError.invalidTransferAmount) {
+            try await wallet.createSignedTransaction(
+                destinationAddress: "not-a-monero-address",
+                amount: 0,
+                maximumFee: 0,
+                daemonAddress: "https://node.example"
+            )
+        }
+        await #expect(throws: WalletError.invalidDaemonAddress) {
+            try await wallet.createSignedTransaction(
+                destinationAddress: "not-a-monero-address",
+                amount: 1,
+                maximumFee: 0,
+                daemonAddress: "http://node.example"
+            )
+        }
+        await #expect(throws: WalletError.invalidDaemonAddress) {
+            try await wallet.createSignedTransaction(
+                destinationAddress: "not-a-monero-address",
+                amount: 1,
+                maximumFee: 0,
+                daemonAddress: "https://node.example",
+                socksProxyAddress: "socks5://proxy.example:9050"
+            )
+        }
+    }
+
     @Test func transferQuoteAndSendRejectInvalidAmountAddressAndDaemonBeforeBroadcast() async throws {
         guard BitMonero.version != nil else { return }
         let (wallet, directory) = makeStore()
@@ -119,10 +150,34 @@ struct WalletStoreTests {
                 daemonAddress: "https://daemon.example"
             )
         }
+        await #expect(throws: WalletError.invalidTransferAmount) {
+            try await wallet.createSignedTransaction(
+                destinationAddress: created.address,
+                amount: 0,
+                maximumFee: 0,
+                daemonAddress: "https://daemon.example"
+            )
+        }
+        await #expect(throws: WalletError.invalidDestinationAddress) {
+            try await wallet.createSignedTransaction(
+                destinationAddress: "not-a-monero-address",
+                amount: 1,
+                maximumFee: 0,
+                daemonAddress: "https://daemon.example"
+            )
+        }
         await #expect(throws: WalletError.invalidDaemonAddress) {
             try await wallet.estimateTransfer(
                 destinationAddress: created.address,
                 amount: 1,
+                daemonAddress: "http://daemon.example"
+            )
+        }
+        await #expect(throws: WalletError.invalidDaemonAddress) {
+            try await wallet.createSignedTransaction(
+                destinationAddress: created.address,
+                amount: 1,
+                maximumFee: 0,
                 daemonAddress: "http://daemon.example"
             )
         }

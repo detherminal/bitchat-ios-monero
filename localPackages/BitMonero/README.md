@@ -1,7 +1,9 @@
 # BitMonero
 
 BitMonero exposes offline wallet creation, opening, recovery, and address
-validation to Swift. The iOS app links the local package. Wallet access
+validation to Swift. It can also prepare a signed transfer for peer delivery
+without broadcasting it; a separate explicit submit call broadcasts an
+imported signed transaction. The iOS app links the local package. Wallet access
 requires the generated native framework.
 
 The app stores the wallet's random file password in a device-only,

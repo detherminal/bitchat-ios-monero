@@ -293,6 +293,48 @@ bool bitmonero_wallet_estimate_transfer(const char *path, const char *password, 
     });
 }
 
+bool bitmonero_wallet_create_signed_transaction(const char *path, const char *password, uint8_t network,
+                                                const char *daemon_address, const char *proxy_address,
+                                                const char *destination, uint64_t amount, uint64_t maximum_fee,
+                                                const char *transaction_file, uint64_t *actual_fee,
+                                                char *transaction_id, size_t transaction_id_capacity) {
+    if (!valid_wallet_arguments(path, password, network) || amount == 0 || actual_fee == nullptr ||
+        transaction_file == nullptr || *transaction_file == '\0' || transaction_id == nullptr ||
+        transaction_id_capacity < 65 || daemon_address == nullptr || proxy_address == nullptr ||
+        destination == nullptr || !Monero::Wallet::addressValid(destination, static_cast<Monero::NetworkType>(network))) {
+        return false;
+    }
+    std::memset(transaction_id, 0, transaction_id_capacity);
+    *actual_fee = 0;
+    return read_wallet([&] { return open_wallet(path, password, network); }, [&](Monero::Wallet &wallet) {
+        Monero::PendingTransaction *pending = nullptr;
+        if (!prepare_transfer(wallet, daemon_address, proxy_address, destination, amount, pending)) {
+            if (pending != nullptr) {
+                wallet.disposeTransaction(pending);
+            }
+            return false;
+        }
+
+        const auto ids = pending->txid();
+        const uint64_t fee = pending->fee();
+        const bool single_valid_id = ids.size() == 1 && ids.front().size() == 64;
+        if (fee > maximum_fee || !single_valid_id) {
+            wallet.disposeTransaction(pending);
+            return false;
+        }
+
+        const bool committed = pending->commit(transaction_file, false);
+        wallet.disposeTransaction(pending);
+        if (!committed) {
+            return false;
+        }
+
+        *actual_fee = fee;
+        std::memcpy(transaction_id, ids.front().c_str(), ids.front().size());
+        return true;
+    });
+}
+
 bool bitmonero_wallet_send(const char *path, const char *password, uint8_t network,
                            const char *daemon_address, const char *proxy_address,
                            const char *destination, uint64_t amount, uint64_t maximum_fee,

@@ -99,6 +99,20 @@ public extension BitMonero {
         }
     }
 
+    struct PreparedTransaction: Equatable, Sendable {
+        public let id: String
+        public let amount: UInt64
+        public let fee: UInt64
+        public let base64: String
+
+        public init(id: String, amount: UInt64, fee: UInt64, base64: String) {
+            self.id = id
+            self.amount = amount
+            self.fee = fee
+            self.base64 = base64
+        }
+    }
+
     final class WalletStore: Sendable {
         public struct Credentials: Sendable {
             let load: @Sendable () throws -> Data?
@@ -407,6 +421,73 @@ public extension BitMonero {
                         fee: actualFee,
                         transactionIDs: transactionIDs,
                         walletStored: walletStored
+                    )
+                    #else
+                    throw WalletError.nativeLibraryUnavailable
+                    #endif
+                }
+            }
+        }
+
+        /// Prepares a signed transaction for a peer to broadcast. This signs
+        /// locally but never broadcasts; the caller must send the returned
+        /// Base64 blob over an authenticated channel and explain that the peer
+        /// will broadcast it after confirmation.
+        public func createSignedTransaction(
+            destinationAddress: String,
+            amount: UInt64,
+            maximumFee: UInt64,
+            daemonAddress: String,
+            socksProxyAddress: String? = nil
+        ) async throws -> BitMonero.PreparedTransaction {
+            guard amount > 0 else { throw WalletError.invalidTransferAmount }
+            guard let normalizedDaemonAddress = Self.normalizedSecureDaemonAddress(daemonAddress) else {
+                throw WalletError.invalidDaemonAddress
+            }
+            if let socksProxyAddress, !Self.isValidSOCKS5Address(socksProxyAddress) {
+                throw WalletError.invalidDaemonAddress
+            }
+            return try await perform {
+                try self.readExistingWallet { path, password, network in
+                    guard BitMonero.isValidAddress(destinationAddress, network: network) else {
+                        throw WalletError.invalidDestinationAddress
+                    }
+                    #if canImport(BitMoneroNative)
+                    let exportDirectory = self.directory.appendingPathComponent("transaction-exports", isDirectory: true)
+                    try Self.removeIfPresent(exportDirectory)
+                    try Self.protectDirectory(exportDirectory)
+                    let transactionFile = exportDirectory.appendingPathComponent(UUID().uuidString + ".signed-tx")
+                    var actualFee: UInt64 = 0
+                    var transactionID = [CChar](repeating: 0, count: 65)
+                    defer { try? FileManager.default.removeItem(at: transactionFile) }
+                    let success = transactionID.withUnsafeMutableBufferPointer { idBuffer in
+                        normalizedDaemonAddress.withCString { daemon in
+                            (socksProxyAddress ?? "").withCString { proxy in
+                                destinationAddress.withCString { destination in
+                                    transactionFile.path.withCString { file in
+                                        bitmonero_wallet_create_signed_transaction(
+                                            path, password, network.rawValue, daemon, proxy,
+                                            destination, amount, maximumFee, file, &actualFee,
+                                            idBuffer.baseAddress!, idBuffer.count
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    guard success else { throw WalletError.walletOperationFailed }
+                    let transactionData = try Data(contentsOf: transactionFile, options: [.mappedIfSafe])
+                    guard !transactionData.isEmpty, transactionData.count <= 1_000_000 else {
+                        throw WalletError.invalidSignedTransaction
+                    }
+                    let transactionIDString = transactionID.withUnsafeBufferPointer {
+                        String(cString: $0.baseAddress!)
+                    }
+                    return BitMonero.PreparedTransaction(
+                        id: transactionIDString,
+                        amount: amount,
+                        fee: actualFee,
+                        base64: transactionData.base64EncodedString()
                     )
                     #else
                     throw WalletError.nativeLibraryUnavailable

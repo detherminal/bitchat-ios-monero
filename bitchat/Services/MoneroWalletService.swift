@@ -108,6 +108,25 @@ enum MoneroWalletService {
         }
     }
 
+    @MainActor
+    static func createSignedTransaction(
+        destinationAddress: String,
+        amount: UInt64,
+        maximumFee: UInt64,
+        daemonAddress: String
+    ) async throws -> BitMonero.PreparedTransaction {
+        guard let wallet = shared else { throw BitMonero.WalletError.nativeLibraryUnavailable }
+        return try await withAuthorizedSOCKSProxyAddress { proxy in
+            try await wallet.createSignedTransaction(
+                destinationAddress: destinationAddress,
+                amount: amount,
+                maximumFee: maximumFee,
+                daemonAddress: daemonAddress,
+                socksProxyAddress: proxy
+            )
+        }
+    }
+
     /// Broadcasts an imported signed transaction only after the chat UI's explicit confirmation.
     @MainActor
     static func submitSignedTransaction(base64: String, daemonAddress: String) async throws {

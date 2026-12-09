@@ -66,6 +66,12 @@ bool bitmonero_wallet_estimate_transfer(const char *path, const char *password, 
                                         const char *daemon_address, const char *proxy_address,
                                         const char *destination, uint64_t amount,
                                         bitmonero_transfer_quote *quote);
+// Signs one transaction to a protected caller-selected file without broadcasting it.
+bool bitmonero_wallet_create_signed_transaction(const char *path, const char *password, uint8_t network,
+                                                const char *daemon_address, const char *proxy_address,
+                                                const char *destination, uint64_t amount, uint64_t maximum_fee,
+                                                const char *transaction_file, uint64_t *actual_fee,
+                                                char *transaction_id, size_t transaction_id_capacity);
 bool bitmonero_wallet_send(const char *path, const char *password, uint8_t network,
                            const char *daemon_address, const char *proxy_address,
                            const char *destination, uint64_t amount, uint64_t maximum_fee,
