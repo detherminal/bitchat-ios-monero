@@ -5,7 +5,9 @@
 
 #include <cstring>
 #include <algorithm>
+#include <chrono>
 #include <memory>
+#include <thread>
 
 static_assert(BITMONERO_MAINNET == static_cast<int>(Monero::MAINNET));
 static_assert(BITMONERO_TESTNET == static_cast<int>(Monero::TESTNET));
@@ -96,10 +98,32 @@ bool bitmonero_wallet_restore(const char *path, const char *password, uint8_t ne
     if (!valid_wallet_arguments(path, password, network) || seed == nullptr || *seed == '\0' || info == nullptr) {
         return false;
     }
-    return read_wallet_info([&] {
-        return wallet_manager().recoveryWallet(
+    return read_wallet([&] {
+        auto *wallet = wallet_manager().recoveryWallet(
             path, password, seed, static_cast<Monero::NetworkType>(network), restore_height);
-    }, *info);
+        if (wallet != nullptr) {
+            int status = Monero::Wallet::Status_Ok;
+            std::string error;
+            wallet->statusWithErrorString(status, error);
+            if (status != Monero::Wallet::Status_Ok) {
+                return static_cast<Monero::Wallet *>(nullptr);
+            }
+            // Android reapplies the birthday after recovery because recovery
+            // can reset wallet2's in-memory refresh start while importing keys.
+            wallet->setRefreshFromBlockHeight(restore_height);
+            wallet->statusWithErrorString(status, error);
+            if (status != Monero::Wallet::Status_Ok) {
+                return static_cast<Monero::Wallet *>(nullptr);
+            }
+        }
+        return wallet;
+    }, [&](Monero::Wallet &wallet) {
+        info->restore_height = wallet.getRefreshFromBlockHeight();
+        const bool address_copied = copy_string(wallet.mainAddress(), info->address, sizeof(info->address));
+        // Persist the recovered keys and refresh height before closing this
+        // temporary Wallet instance; the next sync opens a fresh instance.
+        return address_copied && wallet.store("");
+    });
 }
 
 bool bitmonero_wallet_seed(const char *path, const char *password, uint8_t network, char *seed, size_t capacity) {
