@@ -28,6 +28,7 @@ struct MoneroWalletSheetView: View {
     @State private var amountInput = ""
     @State private var errorMessage: String?
     @State private var isBusy = false
+    @State private var isSyncing = false
 
     var onTransferSent: ((BitMonero.TransferReceipt, String, UInt64) -> Void)?
 
@@ -357,14 +358,9 @@ struct MoneroWalletSheetView: View {
                 Divider()
                 balanceRow(String(localized: "monero.balance.total", defaultValue: "Balance"), amount: walletSnapshot.balance)
                 balanceRow(String(localized: "monero.balance.unlocked", defaultValue: "Unlocked"), amount: walletSnapshot.unlockedBalance)
-                Label(
-                    walletSnapshot.isSynchronized
-                        ? String(localized: "monero.sync.status.complete", defaultValue: "Synchronized")
-                        : String(localized: "monero.sync.status.inProgress", defaultValue: "Syncing"),
-                    systemImage: walletSnapshot.isSynchronized ? "checkmark.circle.fill" : "arrow.triangle.2.circlepath"
-                )
+                Label(syncStatusTitle(for: walletSnapshot), systemImage: syncStatusSymbol(for: walletSnapshot))
                 .font(.caption)
-                .foregroundStyle(walletSnapshot.isSynchronized ? .green : palette.secondary)
+                .foregroundStyle(syncStatusColor(for: walletSnapshot))
                 .accessibilityIdentifier("monero.sync.status")
                 Text(String(
                     format: String(localized: "monero.sync.height", defaultValue: "Wallet height: %llu / daemon height: %llu"),
@@ -650,6 +646,8 @@ struct MoneroWalletSheetView: View {
 
     private func synchronizeWallet() async {
         await performWalletOperation {
+            isSyncing = true
+            defer { isSyncing = false }
             walletSnapshot = try await MoneroWalletService.synchronize(
                 daemonAddress: daemonAddress.trimmingCharacters(in: .whitespacesAndNewlines)
             )
@@ -662,6 +660,8 @@ struct MoneroWalletSheetView: View {
             walletSnapshot = nil
             let daemon = daemonAddress.trimmingCharacters(in: .whitespacesAndNewlines)
             try await MoneroWalletService.rescan(restoreHeight: walletInfo.restoreHeight, daemonAddress: daemon)
+            isSyncing = true
+            defer { isSyncing = false }
             walletSnapshot = try await MoneroWalletService.synchronize(daemonAddress: daemon)
         }
     }
@@ -711,6 +711,7 @@ struct MoneroWalletSheetView: View {
             if !receipt.walletStored {
                 transferStatus = String(localized: "monero.send.storageWarning", defaultValue: "Transfer was broadcast, but wallet state could not be saved. Sync before sending again.")
             }
+            isSyncing = true
             do {
                 walletSnapshot = try await MoneroWalletService.synchronize(
                     daemonAddress: daemonAddress.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -718,7 +719,27 @@ struct MoneroWalletSheetView: View {
             } catch {
                 // The broadcast already succeeded; keep its TxID visible if refresh fails.
             }
+            isSyncing = false
         }
+    }
+
+    private func syncStatusTitle(for snapshot: BitMonero.WalletSnapshot) -> String {
+        if isSyncing {
+            return String(localized: "monero.sync.status.inProgress", defaultValue: "Syncing")
+        }
+        return snapshot.isSynchronized
+            ? String(localized: "monero.sync.status.complete", defaultValue: "Synchronized")
+            : String(localized: "monero.sync.status.needsSync", defaultValue: "Needs sync")
+    }
+
+    private func syncStatusSymbol(for snapshot: BitMonero.WalletSnapshot) -> String {
+        if isSyncing || !snapshot.isSynchronized { return "arrow.triangle.2.circlepath" }
+        return "checkmark.circle.fill"
+    }
+
+    private func syncStatusColor(for snapshot: BitMonero.WalletSnapshot) -> Color {
+        guard snapshot.isSynchronized && !isSyncing else { return palette.secondary }
+        return .green
     }
 
     private func formattedXMR(_ atomicUnits: UInt64) -> String {
