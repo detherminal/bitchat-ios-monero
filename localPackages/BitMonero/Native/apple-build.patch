@@ -30,6 +30,16 @@ index 20f2d4b..e53980f 100644
 @@ -9 +9 @@ define $(package)_set_vars
 -  $(package)_config_opts=--without-documentation --disable-shared --without-libsodium --disable-curve
 +  $(package)_config_opts=--without-documentation --disable-shared --without-libsodium --disable-curve --disable-Werror
+diff --git a/external/db_drivers/liblmdb/CMakeLists.txt b/external/db_drivers/liblmdb/CMakeLists.txt
+index 562ebb1..9863650 100644
+--- a/external/db_drivers/liblmdb/CMakeLists.txt
++++ b/external/db_drivers/liblmdb/CMakeLists.txt
+@@ -45,0 +46,5 @@ add_library(lmdb
++
++if(IOS)
++  # iOS denies System V semaphores; use named POSIX semaphores for LMDB locks.
++  target_compile_definitions(lmdb PRIVATE MDB_USE_POSIX_SEM=1)
++endif()
 diff --git a/src/checkpoints/CMakeLists.txt b/src/checkpoints/CMakeLists.txt
 index 665441f..275a5d5 100644
 --- a/src/checkpoints/CMakeLists.txt
