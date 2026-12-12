@@ -75,7 +75,6 @@ struct AppInfoView: View {
     @State private var hideAppSwitcherScreen = PrivacyModeSettings.hideAppSwitcherScreen
     #endif
     private let pttPreferences = PTTPreferences.shared
-    @State private var locationNotesEnabled = LocationNotesSettings.enabled
     @State private var hideMessagePreviews = NotificationPrivacySettings.hideMessagePreviews
     @State private var spamFilterEnabled = SpamFilterSettings.isEnabled
     @State private var customRelays = NostrRelaySettings.customRelays()
@@ -469,9 +468,11 @@ struct AppInfoView: View {
     private func applyPersistPrivateHistory(_ enabled: Bool) {
         persistPrivateHistory = enabled
         PrivacyModeSettings.setPersistPrivateHistory(enabled)
+        hideMessagePreviews = NotificationPrivacySettings.hideMessagePreviews
         #if os(iOS)
         hideAppSwitcherScreen = PrivacyModeSettings.hideAppSwitcherScreen
         #endif
+        PushNotificationExtensionBridge.syncHideMessagePreviews(hideMessagePreviews)
         PushNotificationExtensionBridge.syncPersistPrivateHistory(enabled)
         if !enabled {
             onClearPersistedHistory?()
@@ -616,11 +617,12 @@ struct AppInfoView: View {
 
                     Divider().opacity(0.35)
 
+                    let previewsForcedOn = privacyMode == .stealth || !persistPrivateHistory
                     settingToggle(
                         title: Text(verbatim: Strings.Settings.hidePreviewsTitle),
                         subtitle: Text(verbatim: Strings.Settings.hidePreviewsSubtitle),
                         isOn: Binding(
-                            get: { hideMessagePreviews || privacyMode == .stealth },
+                            get: { hideMessagePreviews || previewsForcedOn },
                             set: { newValue in
                                 hideMessagePreviews = newValue
                                 NotificationPrivacySettings.hideMessagePreviews = newValue
@@ -628,7 +630,12 @@ struct AppInfoView: View {
                             }
                         )
                     )
-                    .disabled(privacyMode == .stealth)
+                    .disabled(previewsForcedOn)
+                    if privacyMode != .stealth && !persistPrivateHistory {
+                        Text(verbatim: Strings.Settings.ramOnlyAlwaysOnNote)
+                            .bitchatFont(size: 11)
+                            .foregroundColor(secondaryTextColor)
+                    }
 
                     #if os(iOS)
                     Divider().opacity(0.35)
@@ -887,7 +894,7 @@ struct AppInfoView: View {
                             } label: {
                                 menuItemLabel(
                                     AppLanguageSettings.endonym(for: code),
-                                    isSelected: AppLanguageSettings.canonicalCode(languageOverride) == code
+                                    isSelected: languageOverride == code
                                 )
                             }
                         }
@@ -1084,23 +1091,6 @@ struct AppInfoView: View {
                     #endif
 
                     settingsCard {
-                        settingToggle(
-                            title: Strings.Location.notes.title,
-                            subtitle: Strings.Location.notes.description,
-                            isOn: Binding(
-                                get: { locationNotesEnabled },
-                                set: { newValue in
-                                    locationNotesEnabled = newValue
-                                    LocationNotesSettings.enabled = newValue
-                                    if newValue {
-                                        locationChannelsModel.enableLocationChannels()
-                                    }
-                                }
-                            )
-                        )
-
-                        Divider().opacity(0.35)
-
                         switch locationChannelsModel.permissionState {
                         case .authorized:
                             Button(action: SystemSettings.location.open) {
@@ -1334,10 +1324,11 @@ struct AppInfoView: View {
     #endif
 
     private func selectLanguage(_ code: String?) {
-        let previous = languageOverride
-        AppLanguageSettings.setOverride(code)
-        languageOverride = code ?? ""
-        if languageOverride != previous {
+        let previous = AppLanguageSettings.canonicalCode(languageOverride)
+        let next = code.map(AppLanguageSettings.canonicalCode) ?? ""
+        AppLanguageSettings.setOverride(next.isEmpty ? nil : next)
+        languageOverride = next
+        if next != previous {
             showLanguageRestartNote = true
         }
     }

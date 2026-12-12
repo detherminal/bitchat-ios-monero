@@ -167,23 +167,27 @@ final class ChatViewModel: ObservableObject, SynchronousMessageTransportEventDel
     var currentTheme: AppTheme = .matrix
     @Published private(set) var panicRecoveryBlocked = false
     var networkActivationAllowed: Bool { !panicRecoveryBlocked }
-    @Published var nickname: String = "" {
-        didSet {
-            // Canonicalize whenever nickname is set: trim whitespace
-            // (whitespace-only becomes ""), apply Unicode NFC so accented
-            // names match regardless of how they were typed, and cap to
-            // AnnouncementPacket's 255-byte UTF-8 TLV limit.
-            let cleaned = (nickname.trimmedOrNilIfEmpty ?? "")
+    @Published private var canonicalNicknameStorage: String = ""
+    var nicknamePublisher: Published<String>.Publisher { $canonicalNicknameStorage }
+    var nickname: String {
+        get { canonicalNicknameStorage }
+        set {
+            // Canonicalize before publishing: trim whitespace (whitespace-only
+            // becomes ""), apply Unicode NFC so accented names match regardless
+            // of how they were typed, and cap to AnnouncementPacket's 255-byte
+            // UTF-8 TLV limit. Normalizing before writing `@Published` storage
+            // ensures `objectWillChange` and `nicknamePublisher` never emit raw
+            // un-normalized NFD or overlong values to downstream models.
+            let cleaned = (newValue.trimmedOrNilIfEmpty ?? "")
                 .normalizedNickname
                 .truncatedToUTF8Bytes(String.maxNicknameUTF8Bytes)
                 .trimmedOrNilIfEmpty ?? ""
-            if cleaned != nickname {
-                nickname = cleaned
-                return
+            if !cleaned.utf8.elementsEqual(canonicalNicknameStorage.utf8) {
+                canonicalNicknameStorage = cleaned
             }
             // Update mesh service nickname if it's initialized
             if !isPanicResetting, !meshService.myPeerID.isEmpty {
-                meshService.setNickname(nickname)
+                meshService.setNickname(canonicalNicknameStorage)
             }
         }
     }
@@ -364,6 +368,7 @@ final class ChatViewModel: ObservableObject, SynchronousMessageTransportEventDel
     /// Encrypted local persistence for private DMs and group chats, plus
     /// per-chat disappearing message timers.
     let encryptedHistoryStore: EncryptedHistoryStore
+    let notificationService: NotificationService
     var historyPersistTask: Task<Void, Never>?
     var expirationSweepTask: Task<Void, Never>?
     let nicknameKey = "bitchat.nickname"
@@ -546,6 +551,17 @@ final class ChatViewModel: ObservableObject, SynchronousMessageTransportEventDel
     // Single-writer: mutate only via `markGeoDeliveryAckSent(_:fromIdentity:)` below.
     private(set) var sentGeoDeliveryAcks: Set<NostrInboundDMKey> = []
 
+    // BitChat message IDs pre-inserted via NSE push handoff that still owe
+    // their initial Nostr `DELIVERED` ACK once live relay replay arrives.
+    // Persisted in `EncryptedHistoryStore` so an app restart before relay
+    // replay still sends the ACK without re-acking older restored history.
+    private(set) var pendingPushHandoffAckIDs: Set<String> = [] {
+        didSet {
+            guard !isRestoringPersistedHistory, oldValue != pendingPushHandoffAckIDs else { return }
+            schedulePersistPrivateHistory()
+        }
+    }
+
     // Track app startup phase to prevent marking old messages as unread
     var isStartupPhase = true
 
@@ -617,6 +633,7 @@ final class ChatViewModel: ObservableObject, SynchronousMessageTransportEventDel
     @MainActor
     func clearGeoDeliveryAcksForPanic() {
         sentGeoDeliveryAcks.removeAll(keepingCapacity: false)
+        pendingPushHandoffAckIDs.removeAll(keepingCapacity: false)
     }
 
     @MainActor
@@ -788,6 +805,37 @@ final class ChatViewModel: ObservableObject, SynchronousMessageTransportEventDel
         sentGeoDeliveryAcks.contains(NostrInboundDMKey(messageID: messageID, recipientPubkeyHex: identityPubkeyHex))
     }
 
+    /// Records that `messageID` was pre-inserted via NSE push handoff and still
+    /// needs its initial Nostr `DELIVERED` ACK once relay replay arrives.
+    @MainActor
+    func recordPendingPushHandoffAck(_ messageID: String) {
+        if pendingPushHandoffAckIDs.count >= EncryptedHistoryStore.maxPendingPushHandoffAckIDs,
+           !pendingPushHandoffAckIDs.contains(messageID) {
+            pendingPushHandoffAckIDs.removeAll(keepingCapacity: true)
+        }
+        pendingPushHandoffAckIDs.insert(messageID)
+    }
+
+    /// Consumes a pending push-handoff ACK flag for `messageID`, returning `true`
+    /// when a live `DELIVERED` ACK is still owed.
+    @MainActor
+    @discardableResult
+    func consumePendingPushHandoffAck(_ messageID: String) -> Bool {
+        pendingPushHandoffAckIDs.remove(messageID) != nil
+    }
+
+    /// Restores pending push-handoff ACK IDs from the sealed history snapshot,
+    /// skipping any message not present in `validMessageIDs` or already ACKed
+    /// during this session before async load settled.
+    @MainActor
+    func restorePendingPushHandoffAcks(_ ids: [String], validMessageIDs: Set<String>) {
+        guard !ids.isEmpty else { return }
+        let alreadyAckedIDs = Set(sentGeoDeliveryAcks.map(\.messageID))
+        for id in ids where validMessageIDs.contains(id) && !alreadyAckedIDs.contains(id) {
+            pendingPushHandoffAckIDs.insert(id)
+        }
+    }
+
     /// Forgets that read receipts were sent for `ids` so READ acks can be
     /// re-sent after the peer reconnects. Withheld IDs stay recorded: no
     /// READ was sent for them, so there is nothing to re-send. Both callers
@@ -802,6 +850,9 @@ final class ChatViewModel: ObservableObject, SynchronousMessageTransportEventDel
     /// message. Returns the number of records removed.
     @MainActor
     func pruneSentReadReceipts(keeping validMessageIDs: Set<String>) -> Int {
+        if !pendingPushHandoffAckIDs.isEmpty {
+            pendingPushHandoffAckIDs.formIntersection(conversations.allDirectMessageIDs())
+        }
         let threadRecordsRemoved = pruneStaleThreadReadRecords()
         guard !sentReadReceipts.isEmpty else { return threadRecordsRemoved }
         let kept = sentReadReceipts.intersection(validMessageIDs)
@@ -876,6 +927,8 @@ final class ChatViewModel: ObservableObject, SynchronousMessageTransportEventDel
         peerIdentityStore: PeerIdentityStore? = nil,
         locationPresenceStore: LocationPresenceStore? = nil,
         locationManager: LocationChannelManager = .shared,
+        userDefaults: UserDefaults = .standard,
+        readReceiptsDefaults: UserDefaults? = nil,
         nostrTransport: NostrTransport? = nil,
         nostrActivationAllowed: @escaping @MainActor () -> Bool = { NetworkActivationService.shared.activationAllowed }
     ) {
@@ -916,6 +969,8 @@ final class ChatViewModel: ObservableObject, SynchronousMessageTransportEventDel
             peerIdentityStore: peerIdentityStore ?? PeerIdentityStore(),
             locationPresenceStore: locationPresenceStore ?? LocationPresenceStore(),
             locationManager: locationManager,
+            userDefaults: userDefaults,
+            readReceiptsDefaults: readReceiptsDefaults,
             outboxStore: MessageOutboxStore(keychain: keychain),
             nostrTransport: nostrTransport,
             nostrActivationAllowed: nostrActivationAllowed,
@@ -942,6 +997,7 @@ final class ChatViewModel: ObservableObject, SynchronousMessageTransportEventDel
         encryptedHistoryStore: EncryptedHistoryStore? = nil,
         nostrTransport: NostrTransport? = nil,
         nostrActivationAllowed: @escaping @MainActor () -> Bool = { NetworkActivationService.shared.activationAllowed },
+        notificationService: NotificationService = .shared,
         panicMediaWipe: (() throws -> Void)? = nil,
         panicRecoveryOperations: PanicRecoveryOperations? = nil,
         panicNetworkLifecycle: PanicNetworkLifecycle = .noop
@@ -986,8 +1042,10 @@ final class ChatViewModel: ObservableObject, SynchronousMessageTransportEventDel
                     PrivacyScreen.clearCachedSnapshots()
                 }
                 #endif
-            }
+            },
+            persistenceEnabledProvider: { PrivacyModeSettings.shouldPersistPrivateHistory(in: userDefaults) }
         )
+        self.notificationService = notificationService
         self.idBridge = idBridge
         self.identityManager = identityManager
         self.conversations = conversations
