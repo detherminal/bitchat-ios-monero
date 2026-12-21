@@ -4,11 +4,27 @@
 
 A decentralized peer-to-peer messaging app with dual transport architecture: local Bluetooth mesh networks for offline communication and internet-based Nostr protocol for global reach. No accounts, no phone numbers, no central servers. It's the side-groupchat.
 
+This Monero-enabled version also includes an on-device wallet. See the [Monero Wallet for iOS section](#monero-wallet-for-ios) for details.
+
 [bitchat.free](http://bitchat.free)
 
 📲 [App Store](https://apps.apple.com/us/app/bitchat-mesh/id6748219622)
 
 📲 [Play Store](https://play.google.com/store/apps/details?id=com.bitchat.droid)
+
+## Monero Wallet for iOS
+
+Compared with standard BitChat, this iOS branch adds a **native Monero wallet** and an XMR workflow inside one-to-one private chats. Bluetooth mesh and Nostr still carry chat, while Monero transactions settle on-chain. The existing Cashu ecash wallet is a separate payment system.
+
+- **On-device wallet:** Create or restore a mainnet, testnet, or stagenet wallet; sync balances and transaction history; share an address or QR code; and rescan from the restore height. The bundled `BitMonero` package uses Monero v0.18.5.4. Wallet files stay in app-private Application Support, excluded from backups, with the file password in the device-only Keychain.
+- **Private-chat payments:** Share an address or an amount-and-reason request from a one-to-one chat. Opening the wallet there pre-fills the peer's latest shared address. Review a daemon-estimated fee before sending XMR, or prepare a signed transaction and send it in chat for the recipient to review and explicitly broadcast. Addresses, requests, transaction IDs, and receipts use typed Android-compatible chat messages. The app can announce a transaction ID and return a receipt after the recipient's wallet sync finds the incoming transfer.
+- **Network and verification:** Wallet sync, fee estimates, and broadcast use a configured HTTPS Monero daemon and Bitchat's network activation and Tor settings. The daemon provides chain access, while wallet keys and transaction signing remain on-device. A chat request or transaction-ID announcement is coordination data; receipt is verified by syncing the wallet and checking the incoming transaction and its confirmations.
+
+### Demo
+
+https://github.com/user-attachments/assets/5e5b996d-6539-4ce7-a10d-853e4d1f6635
+
+[Download the MP4](docs/Bitchat_Monero_Demo.mp4)
 
 ### Getting a copy you can trust
 
